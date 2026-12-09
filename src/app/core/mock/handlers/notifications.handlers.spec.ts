@@ -96,21 +96,23 @@ describe('bell of the simulated BFF (contract v0.27.0)', () => {
     await mock.send('PUT', `/bff/guest/payments/${id}`, body);
     await mock.signIn('admin');
     const admin = await mock.get<Paged>('/bff/admin/notifications');
-    expect(admin.content[0]).toEqual(
+    // Found by its payment: the seeded ones of the day can be dated later than «now» before 9 am.
+    const sent = admin.content.find((item) => item.target?.id === id);
+    expect(sent).toEqual(
       expect.objectContaining({
         type: 'PAYMENT_PROOF_SUBMITTED',
         readAt: null,
         target: { kind: 'PAYMENT', id },
       }),
     );
-    expect(admin.content[0]?.body).toContain('Luis');
+    expect(sent?.body).toContain('Luis');
     await mock.send('PATCH', `/bff/admin/payments/${id}`, {
       status: 'REJECTED',
       reason: 'Ilegible',
     });
     await mock.signIn('contract-guest');
     const guest = await mock.get<Paged>('/bff/guest/notifications');
-    expect(guest.content[0]).toEqual(
+    expect(guest.content.find((item) => item.target?.id === id)).toEqual(
       expect.objectContaining({ type: 'PAYMENT_REJECTED', target: { kind: 'PAYMENT', id } }),
     );
   });

@@ -4,9 +4,11 @@ import { Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { fireEvent, screen, within } from '@testing-library/dom';
 import type { BoundFunctions, queries } from '@testing-library/dom';
+import { addMonths, today } from '@core/mock/data/mock-dates';
 import { resetMockSettings, setUpMockBff } from '@core/mock/mock-bff.testing';
 import type { MockScenario } from '@core/mock/mock-scenarios';
 import { ToastService } from '@shared/ui/toast/toast.service';
+import { monthName, monthPhrase } from '../model/finance';
 import { FinanceComponent } from './finance.component';
 
 type Scope = BoundFunctions<typeof queries>;
@@ -117,13 +119,16 @@ describe('A6 «Finanzas»', () => {
   it('opens another month with its own balance and says when it has nothing', async () => {
     const { page, choose, settle } = await setup();
 
-    await choose(page(), 'Mes', '2025-12');
+    // The oldest month the select offers: the simulated data starts after it.
+    const month = addMonths(today(), -11);
+
+    await choose(page(), 'Mes', month);
     await settle();
 
-    expect(text(page().getByRole('region', { name: /^Balance de diciembre 2025/ }))).toContain(
-      'S/ 0.00',
-    );
-    expect(page().getByText('No hay egresos en diciembre.')).toBeTruthy();
+    expect(
+      text(page().getByRole('region', { name: new RegExp(`^Balance de ${monthPhrase(month)}`) })),
+    ).toContain('S/ 0.00');
+    expect(page().getByText(`No hay egresos en ${monthName(month)}.`)).toBeTruthy();
   });
 
   it('registers an expense in a dialog: category, amount and month, and the balance is read again', async () => {

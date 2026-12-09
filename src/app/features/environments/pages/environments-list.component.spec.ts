@@ -4,6 +4,7 @@ import { provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { fireEvent, screen, within } from '@testing-library/dom';
 import { Observable, of, Subject, throwError } from 'rxjs';
+import { addDays, today } from '@core/mock/data/mock-dates';
 import { ToastService } from '@shared/ui/toast/toast.service';
 import { AdminEnvironmentsService } from '../data/admin-environments.service';
 import type { EnvironmentPage, EnvironmentStatus } from '../model/environment';
@@ -171,7 +172,7 @@ describe('A2 «Ambientes»', () => {
             error: {
               code: 'ENVIRONMENT_OCCUPIED',
               message: 'x',
-              occupant: contractOf({ startDate: '2026-12-01' }),
+              occupant: contractOf({ startDate: addDays(today(), 30) }),
             },
           }),
       ),
