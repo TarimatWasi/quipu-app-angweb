@@ -73,12 +73,20 @@ export function bellAudienceFor(session: Session | null): Audience | null {
 }
 
 /** The account menu without «Salir», which is always last and is a button. */
-export function accountEntriesFor(session: Session | null): readonly AccountEntry[] {
+export function accountEntriesFor(
+  session: Session | null,
+  passkeysEnabled = false,
+): readonly AccountEntry[] {
   const changePassword: AccountEntry = { kind: 'changePassword', label: 'Cambiar contraseña' };
   const administrators = ACCOUNT_LINKS.administrators;
-  return session?.role === 'ADMIN' && administrators !== null
-    ? [changePassword, { kind: 'link', label: 'Administradores', link: administrators }]
-    : [changePassword];
+  const entries: AccountEntry[] = [changePassword];
+  if (session?.role === 'ADMIN' && administrators !== null) {
+    entries.push({ kind: 'link', label: 'Administradores', link: administrators });
+  }
+  if (passkeysEnabled && session && !session.mustChangePassword && !isRegistering(session)) {
+    entries.push({ kind: 'link', label: 'Seguridad', link: '/account/security' });
+  }
+  return entries;
 }
 
 /** The label under the name in the account menu. */

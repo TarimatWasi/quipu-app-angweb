@@ -26,6 +26,8 @@ import { AuthShellComponent } from '@shared/auth-shell/auth-shell.component';
 import { PageNoticeComponent } from '@shared/ui/page-notice/page-notice.component';
 import { firstError, focusFirstProblem, focusWhenInvalid } from '@shared/forms/form-feedback';
 import { FORM_PAGE_STYLES } from '@shared/forms/form-page.styles';
+import { PasskeysService } from '@core/auth/passkeys.service';
+import { isPasskeyCancelled, WebAuthn } from '@core/auth/webauthn';
 import { AuthService, DocumentType, LOGIN_TIMING } from '@core/auth/auth.service';
 import { AccountLock, BffError, toBffError } from '@core/http/bff-error';
 import type { AccountLockedDialogComponent } from '../components/account-locked-dialog.component';
@@ -95,6 +97,9 @@ const DOCUMENT_TYPES: readonly { readonly value: DocumentType; readonly label: s
 })
 export class LoginComponent {
   private readonly auth = inject(AuthService);
+  private readonly passkeys = inject(PasskeysService);
+  private readonly webAuthn = inject(WebAuthn);
+  private readonly passkeyAbort = new AbortController();
   private readonly router = inject(Router);
   private readonly timing = inject(LOGIN_TIMING);
   private readonly injector = inject(Injector);
@@ -117,6 +122,11 @@ export class LoginComponent {
     const notices: readonly ArrivalNotice[] = ['expired', 'signedOut', 'updated'];
     return notices.find((notice) => params.get(notice) === '1') ?? null;
   });
+  protected readonly passkeyAvailable = computed(
+    () => this.passkeys.enabled() && this.webAuthn.supported(),
+  );
+  protected readonly passkeyPending = signal(false);
+  protected readonly passkeyStatus = signal('');
   protected readonly serverError = signal<string | null>(null);
   /** True when the server is taking long enough to explain why (free hosting wakes up slowly). */
   protected readonly slow = signal(false);
@@ -131,6 +141,7 @@ export class LoginComponent {
   constructor() {
     this.destroyRef.onDestroy(() => {
       this.countdown.stop();
+      this.passkeyAbort.abort();
     });
   }
 
@@ -170,10 +181,11 @@ export class LoginComponent {
 
   /** Runs when the form is valid. A failure comes back as errors, so the form stays editable. */
   private async login() {
-    if (this.countdown.active()) {
+    if (this.countdown.active() || this.passkeyPending()) {
       return undefined;
     }
     this.serverError.set(null);
+    this.passkeyStatus.set('');
     this.unlocked.set(false);
     const hint = setTimeout(() => {
       this.slow.set(true);
@@ -189,8 +201,45 @@ export class LoginComponent {
       clearTimeout(hint);
       this.slow.set(false);
     }
-    await this.router.navigateByUrl(safeReturnUrl(this.params().get('returnUrl')) ?? '/home');
+    await this.enter();
     return undefined;
+  }
+
+  protected async loginWithPasskey(): Promise<void> {
+    if (this.passkeyPending() || this.loginForm().submitting()) return;
+    this.passkeyPending.set(true);
+    this.serverError.set(null);
+    this.passkeyStatus.set('Preparando el acceso con passkey…');
+    const signal = this.passkeyAbort.signal;
+    try {
+      const { ceremonyId, publicKey } = await firstValueFrom(this.passkeys.beginLogin());
+      signal.throwIfAborted();
+      const credential = await this.webAuthn.get(publicKey, signal);
+      signal.throwIfAborted();
+      await firstValueFrom(
+        this.auth.loginWithPasskey({ ceremonyId, credential: { ...credential } }),
+      );
+      signal.throwIfAborted();
+      await this.enter();
+    } catch (error: unknown) {
+      if (this.destroyRef.destroyed) return;
+      if (isPasskeyCancelled(error)) {
+        this.passkeyStatus.set('Puedes volver a intentar o ingresar con tu contraseña.');
+        this.focusOnNextRender('#login-passkey');
+      } else {
+        this.passkeyStatus.set('');
+        this.serverError.set(
+          'No pudimos iniciar sesión con la passkey. Vuelve a intentarlo o usa tu contraseña.',
+        );
+        focusFirstProblem(this.host, this.injector, 'login-error');
+      }
+    } finally {
+      this.passkeyPending.set(false);
+    }
+  }
+
+  private enter(): Promise<boolean> {
+    return this.router.navigateByUrl(safeReturnUrl(this.params().get('returnUrl')) ?? '/home');
   }
 
   private failure({ code, message, field, lock }: BffError) {

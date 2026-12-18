@@ -17,6 +17,7 @@ const DEMO_ACCOUNTS: Readonly<Record<DemoUserKey, DemoAccount>> = {
   'contract-guest': { documentType: 'DNI', documentNumber: '70000002' },
   'temporary-guest': { documentType: 'CE', documentNumber: '001234567' },
   'temporary-password': { documentType: 'DNI', documentNumber: '70000003' },
+  'onboarding-guest': { documentType: 'DNI', documentNumber: '70000014' },
 };
 
 /** Not a secret: the backend is simulated in the browser and the panel shows it. */
