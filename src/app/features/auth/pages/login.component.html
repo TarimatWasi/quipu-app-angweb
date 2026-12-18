@@ -139,10 +139,24 @@
     <button
       class="quipu-button quipu-button--primary quipu-button--big"
       type="submit"
-      [disabled]="loginForm().submitting() || countdown.active()"
+      [disabled]="loginForm().submitting() || countdown.active() || passkeyPending()"
     >
       Ingresar
     </button>
+    @if (passkeyAvailable()) {
+      <button
+        id="login-passkey"
+        class="quipu-button quipu-button--secondary quipu-button--big"
+        type="button"
+        [disabled]="passkeyPending() || loginForm().submitting()"
+        (click)="loginWithPasskey()"
+      >
+        Entrar con passkey
+      </button>
+      @if (passkeyStatus()) {
+        <output>{{ passkeyStatus() }}</output>
+      }
+    }
     <a class="link" routerLink="/forgot-password">¿Olvidaste tu contraseña?</a>
   </form>
 </app-auth-shell>

@@ -1,0 +1,141 @@
+<app-page-header heading="Seguridad" />
+<section class="passkeys" aria-labelledby="passkeys-title">
+  <h2 id="passkeys-title">Passkeys</h2>
+  <p>Usa el desbloqueo de tu dispositivo para entrar sin escribir tu documento ni tu contraseña.</p>
+
+  <output id="passkey-status" tabindex="-1">{{ notice() }}</output>
+
+  @if (readError(); as message) {
+    <app-page-notice tone="error">{{ message }}</app-page-notice>
+    <button class="quipu-button quipu-button--secondary" type="button" (click)="load()">
+      Volver a intentar
+    </button>
+  }
+
+  @if (loading()) {
+    <output>Cargando tus passkeys…</output>
+  }
+
+  @if (data(); as passkeys) {
+    @switch (passkeys.reason) {
+      @case ('RECOVERY_REQUIRED') {
+        <app-page-notice tone="info">
+          Para agregar una passkey, habilita la recuperación de contraseña por correo.
+          @if (profileLink(); as link) {
+            <a [routerLink]="link">Registra o confirma tu correo en Mis datos</a>.
+          } @else {
+            Solicita que se registre un correo de recuperación para tu cuenta.
+          }
+        </app-page-notice>
+      }
+      @case ('NOT_INVITED') {
+        <app-page-notice tone="info"
+          >Tu cuenta aún no está invitada al piloto de passkeys.</app-page-notice
+        >
+      }
+      @case ('ACCOUNT_UNAVAILABLE') {
+        <app-page-notice tone="info"
+          >Tu cuenta no puede agregar passkeys en este momento.</app-page-notice
+        >
+      }
+    }
+
+    @if (passkeys.registrationAllowed && !supported) {
+      <app-page-notice tone="info"
+        >Usa un navegador compatible para agregar una passkey.</app-page-notice
+      >
+    }
+    @if (passkeys.registrationAllowed && supported) {
+      <button
+        id="add-passkey"
+        class="quipu-button quipu-button--primary"
+        type="button"
+        [disabled]="loading() || confirmation().submitting()"
+        (click)="begin({ kind: 'add' })"
+      >
+        Agregar passkey
+      </button>
+    }
+
+    @if (operation(); as action) {
+      <form [formRoot]="confirmation" novalidate class="confirmation">
+        @if (action.kind === 'add') {
+          <h3>Agregar passkey</h3>
+          <app-form-field fieldId="passkey-name" label="Nombre de la passkey" [error]="nameError()">
+            <input appFieldControl class="quipu-input" [formField]="confirmation.name" />
+          </app-form-field>
+        } @else {
+          <h3>Quitar passkey</h3>
+          <p>¿Quieres quitar «{{ action.passkey.name }}» de tu cuenta?</p>
+        }
+        <app-form-field
+          fieldId="passkey-password"
+          label="Contraseña actual"
+          [error]="passwordError()"
+        >
+          <input
+            appFieldControl
+            class="quipu-input"
+            type="password"
+            autocomplete="current-password"
+            [formField]="confirmation.currentPassword"
+          />
+        </app-form-field>
+        @if (formError(); as message) {
+          <p id="passkey-form-error" class="quipu-alert" tabindex="-1">{{ message }}</p>
+        }
+        <div class="actions">
+          <button
+            class="quipu-button quipu-button--primary"
+            type="submit"
+            [disabled]="confirmation().submitting()"
+          >
+            {{ action.kind === 'add' ? 'Continuar' : 'Confirmar y quitar' }}
+          </button>
+          <button
+            class="quipu-button quipu-button--secondary"
+            type="button"
+            [disabled]="confirmation().submitting()"
+            (click)="cancel()"
+          >
+            Cancelar
+          </button>
+        </div>
+        @if (confirmation().submitting()) {
+          <output>Procesando la solicitud…</output>
+        }
+      </form>
+    }
+
+    <ul class="credentials">
+      @for (passkey of passkeys.credentials; track passkey.id) {
+        <li>
+          <div>
+            <h3>{{ passkey.name }}</h3>
+            <p>Agregada el {{ passkey.createdAt | date: 'mediumDate' : '-0500' }}</p>
+            <p>
+              Último uso
+              @if (passkey.lastUsedAt; as lastUsed) {
+                {{ lastUsed | date: 'mediumDate' : '-0500' }}
+              } @else {
+                Nunca
+              }
+            </p>
+          </div>
+          <button
+            [id]="'revoke-' + passkey.id"
+            class="quipu-button quipu-button--secondary"
+            type="button"
+            [attr.aria-label]="'Quitar ' + passkey.name"
+            [disabled]="loading() || confirmation().submitting()"
+            (click)="begin({ kind: 'revoke', passkey })"
+          >
+            Quitar
+          </button>
+        </li>
+      } @empty {
+        <li>Aún no tienes passkeys registradas.</li>
+      }
+    </ul>
+  }
+</section>

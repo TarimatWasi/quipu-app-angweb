@@ -22,6 +22,11 @@ export interface AccountLock {
 const KNOWN_TEXTS = new Map<string, string>([
   ['AUTH_CSRF_INVALID', CSRF_INVALID_TEXT],
   ['AUTH_INVALID_CREDENTIALS', 'Documento o contraseña incorrectos'],
+  [
+    'AUTH_PASSKEY_REGISTRATION_REFUSED',
+    'No pudimos registrar la passkey. Revisa los requisitos y vuelve a intentarlo.',
+  ],
+  ['AUTH_PASSKEY_UNAVAILABLE', 'La passkey o la operación solicitada no está disponible.'],
   ['AUTH_ACCOUNT_DISABLED', 'Tu cuenta está deshabilitada. Contacta al administrador.'],
   ['AUTH_TEMPORARY_PASSWORD_EXPIRED', 'La clave temporal venció, pide una nueva al administrador'],
   [

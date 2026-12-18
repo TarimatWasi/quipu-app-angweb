@@ -154,6 +154,12 @@ export class AuthService {
     return this.startSession(`${this.bffBaseUrl}/bff/auth/login`, request);
   }
 
+  loginWithPasskey(
+    request: components['schemas']['PasskeyLoginVerification'],
+  ): Observable<Session> {
+    return this.startSession(`${this.bffBaseUrl}/bff/auth/passkeys/login/verify`, request);
+  }
+
   /**
    * A0.4 (CU-24, RN-32): the guest chooses a password with the single-use token of the link the
    * administrator handed over. Unlike a reset, the BFF starts the session right away.
