@@ -78,7 +78,7 @@ export function codeError(code: string): string | null {
 
 /** Whether the new address is the one the guest already has, without minding the case. */
 export function sameEmail(a: string | null, b: string): boolean {
-  return a !== null && a.trim().toLowerCase() === b.trim().toLowerCase();
+  return a?.trim().toLowerCase() === b.trim().toLowerCase();
 }
 
 /** Where a failure goes: under the field of the step, or above the buttons; and a wait to count. */

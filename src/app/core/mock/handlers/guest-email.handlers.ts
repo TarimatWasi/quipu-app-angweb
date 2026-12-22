@@ -46,7 +46,7 @@ export function requestVerification(
     return invalid('email');
   }
   const email = raw.trim();
-  if (guest.email !== null && guest.email.toLowerCase() === email.toLowerCase()) {
+  if (guest.email?.toLowerCase() === email.toLowerCase()) {
     raise(400, 'EMAIL_UNCHANGED', 'Ese ya es tu correo', 'email');
   }
   if (takenByOther(db, guest, email)) {
