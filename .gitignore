@@ -49,3 +49,7 @@ Thumbs.db
 
 # Vínculo local de la CLI de Vercel (vercel link): ids del proyecto, no se versiona (TAR-351).
 .vercel/
+
+# Herramientas locales (no versionar)
+.playwright-mcp/
+
