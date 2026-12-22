@@ -15,6 +15,7 @@ import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
 import { filter, firstValueFrom, map } from 'rxjs';
 import { AuthService } from '@core/auth/auth.service';
+import { PasskeysService } from '@core/auth/passkeys.service';
 import { ToastComponent } from '@shared/ui/toast/toast.component';
 import { toBffError } from '@core/http/bff-error';
 import {
@@ -85,6 +86,7 @@ function changePasswordAction(): ChangePasswordAction {
 })
 export class AppShellComponent {
   private readonly auth = inject(AuthService);
+  private readonly passkeys = inject(PasskeysService);
   private readonly changeStream = inject(ChangeStreamService);
   private readonly router = inject(Router);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
@@ -106,7 +108,9 @@ export class AppShellComponent {
 
   protected readonly session = this.auth.session;
   protected readonly sections = computed(() => sectionsFor(this.session()));
-  protected readonly accountEntries = computed(() => accountEntriesFor(this.session()));
+  protected readonly accountEntries = computed(() =>
+    accountEntriesFor(this.session(), this.passkeys.enabled()),
+  );
   protected readonly roleLabel = computed(() => roleLabelFor(this.session()));
   protected readonly bellAudience = computed(() => bellAudienceFor(this.session()));
   protected readonly accountOpen = signal(false);

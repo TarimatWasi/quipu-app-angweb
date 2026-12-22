@@ -47,6 +47,13 @@ export const routes: Routes = [
     canActivateChild: [registrationGuard],
     children: [
       {
+        path: 'account/security',
+        loadComponent: () =>
+          import('@features/my-account/pages/account-security.component').then(
+            (m) => m.AccountSecurityComponent,
+          ),
+      },
+      {
         path: 'home',
         loadChildren: () => import('./home.routes').then((m) => m.HOME_ROUTES),
       },

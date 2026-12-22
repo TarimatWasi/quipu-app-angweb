@@ -27,7 +27,14 @@ import { BFF_BASE_URL } from '@core/config/bff-base-url';
 const RETRIED = new HttpContextToken<boolean>(() => false);
 
 /** The calls that answer their own 401, or that are the refresh itself, never renew the session. */
-const OWN_AUTH = ['/auth/login', '/auth/csrf', '/auth/refresh', '/auth/logout'];
+const OWN_AUTH = [
+  '/auth/login',
+  '/auth/passkeys/login/options',
+  '/auth/passkeys/login/verify',
+  '/auth/csrf',
+  '/auth/refresh',
+  '/auth/logout',
+];
 
 /**
  * The refresh of the session in course (TAR-228, TAR-360): every 401 that arrives while it is on

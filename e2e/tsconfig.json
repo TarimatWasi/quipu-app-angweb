@@ -19,5 +19,10 @@
       "@core/*": ["../src/app/core/*"]
     }
   },
-  "include": ["./**/*.ts", "./node-globals.d.ts", "../playwright.config.ts"]
+  "include": [
+    "./**/*.ts",
+    "./node-globals.d.ts",
+    "../playwright.config.ts",
+    "../playwright.passkeys.config.ts"
+  ]
 }

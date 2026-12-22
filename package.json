@@ -25,6 +25,7 @@
     "contract:pin": "node scripts/contract.mjs pin",
     "test:scripts": "node --test \"scripts/*.test.mjs\"",
     "test": "ng test --watch=false --coverage",
+    "test:passkeys": "playwright test --config playwright.passkeys.config.ts",
     "screenshots": "playwright test",
     "screenshots:typecheck": "tsc -p e2e/tsconfig.json",
     "pretest": "node scripts/set-env.mjs",
