@@ -119,7 +119,7 @@ describe('SSE transport (QP-ANGWEB-SSE-01)', () => {
     });
   });
 
-  it.each([0, 429, 503])('preserves the session on transient check failure %s', async (status) => {
+  it.each([0, 503])('preserves the session on transient check failure %s', async (status) => {
     const { service, sources, auth, factory } = setup();
     auth.verifySession.mockReturnValue(throwError(() => new HttpErrorResponse({ status })));
     service.start();
@@ -127,6 +127,18 @@ describe('SSE transport (QP-ANGWEB-SSE-01)', () => {
     await vi.advanceTimersByTimeAsync(30_000);
     expect(auth.clear).not.toHaveBeenCalled();
     expect(factory).toHaveBeenCalledTimes(2);
+  });
+
+  it('waits a minute after a rate limit before reconnecting, not the shorter opaque delay', async () => {
+    const { service, sources, auth, factory } = setup();
+    auth.verifySession.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 429 })));
+    service.start();
+    sources[0]?.fail();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(factory).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(factory).toHaveBeenCalledTimes(2);
+    expect(auth.clear).not.toHaveBeenCalled();
   });
 
   it('ignores a late session check after logout, including a definitive 401', async () => {
