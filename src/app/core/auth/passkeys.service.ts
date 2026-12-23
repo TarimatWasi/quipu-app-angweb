@@ -42,6 +42,11 @@ export class PasskeysService {
     return this.http.get<PasskeyList>(this.base).pipe(timeout({ first: this.timing.timeoutMs }));
   }
 
+  /** The first offer after activation is declined: from now on a registration asks the password. */
+  declineFirstOffer(): Observable<null> {
+    return this.post('/first-offer/decline', null);
+  }
+
   revoke(id: string, body: Schemas['PasskeyPassword']): Observable<null> {
     return this.post(`/${encodeURIComponent(id)}/revoke`, body);
   }

@@ -8,6 +8,7 @@ import { firstValueFrom } from 'rxjs';
 import { AuthService, Role } from '@core/auth/auth.service';
 import { dashboardOf } from '../model/dashboard.testing';
 import { HomeComponent } from './home.component';
+import { answerPasskeysOff } from '@core/auth/passkeys-config.testing';
 
 const isLogin = (req: HttpRequest<unknown>) => req.url.endsWith('/bff/auth/login');
 const isDashboard = (req: HttpRequest<unknown>) => req.url.endsWith('/bff/admin/dashboard');
@@ -43,6 +44,7 @@ async function setup(session: {
 
 describe('HomeComponent', () => {
   afterEach(() => {
+    answerPasskeysOff();
     TestBed.inject(HttpTestingController).verify();
   });
 

@@ -1,6 +1,8 @@
 import { Component, computed, inject } from '@angular/core';
 import { RouterOutlet } from '@angular/router';
 import { AuthService } from '@core/auth/auth.service';
+import { PasskeyOfferComponent } from '../components/passkey-offer.component';
+import { PasskeyOfferStore } from '../data/passkey-offer.store';
 import { AdminHomeComponent } from './admin-home.component';
 
 /**
@@ -10,8 +12,18 @@ import { AdminHomeComponent } from './admin-home.component';
  */
 @Component({
   selector: 'app-home',
-  imports: [AdminHomeComponent, RouterOutlet],
+  imports: [AdminHomeComponent, PasskeyOfferComponent, RouterOutlet],
+  providers: [PasskeyOfferStore],
   template: `
+    <app-passkey-offer
+      [view]="offer.view()"
+      (start)="offer.start()"
+      (later)="offer.later()"
+      (dismissForm)="offer.cancelAdding()"
+      (submitted)="offer.submit()"
+      (nameChange)="offer.setName($event)"
+      (passwordChange)="offer.setPassword($event)"
+    />
     @if (isAdmin()) {
       <app-admin-home />
     } @else {
@@ -26,6 +38,8 @@ import { AdminHomeComponent } from './admin-home.component';
 })
 export class HomeComponent {
   private readonly session = inject(AuthService).session;
+
+  protected readonly offer = inject(PasskeyOfferStore);
 
   protected readonly isAdmin = computed(() => this.session()?.role === 'ADMIN');
 }
