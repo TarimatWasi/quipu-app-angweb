@@ -1,5 +1,5 @@
 /**
- * Generated from the BFF contract v0.31.1 (TarimatWasi/quipu-lib-contracts), spec sha256 ba5cffad61b6aff797ccad1585ffb524b2a01ec5c57508bbf425997bde284cbc.
+ * Generated from the BFF contract v0.33.0 (TarimatWasi/quipu-lib-contracts), spec sha256 bc2498450d6dd02990e5dc02b54a9e7b6b216f02a1647dc7f864c9e006b8fa37.
  * Do not edit by hand: run `npm run contract:sync`.
  */
 
@@ -374,6 +374,23 @@ export interface paths {
         put?: never;
         /** Revoke an owned passkey after confirming the current password */
         post: operations["revokePasskey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/passkeys/first-offer/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decline the first passkey offer after activation; from then on every registration asks the current password */
+        post: operations["declinePasskeyFirstOffer"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1769,8 +1786,11 @@ export interface components {
             currentPassword: string;
         };
         PasskeyRegistrationRequest: {
-            /** Format: password */
-            currentPassword: string;
+            /**
+             * Format: password
+             * @description Omitted only while the first passkey offer after activation is open; otherwise required.
+             */
+            currentPassword?: string;
             name: string;
         };
         PasskeyCreationOptions: {
@@ -1817,7 +1837,10 @@ export interface components {
         PasskeyList: {
             credentials: components["schemas"]["Passkey"][];
             registrationAllowed: boolean;
-            /** @enum {string|null} */
+            /**
+             * @description NOT_INVITED is deprecated: it is no longer returned, since the pilot invitation was removed. It stays in the enum so consumers keep compiling and is removed in a major version.
+             * @enum {string|null}
+             */
             reason: "RECOVERY_REQUIRED" | "NOT_INVITED" | "ACCOUNT_UNAVAILABLE" | null;
         };
         /**
@@ -4971,6 +4994,46 @@ export interface operations {
                 };
             };
             429: components["responses"]["TooManyRequests"];
+        };
+    };
+    declinePasskeyFirstOffer: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description CSRF token read from the XSRF-TOKEN cookie by Angular HttpClient. Obtain the cookie via GET /auth/csrf before an unsafe request. Cookie and header must match. Read the current cookie for every request; do not persist or cache the token across authentication transitions. The token does not authenticate the caller. */
+                "X-XSRF-TOKEN": components["parameters"]["XsrfToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The first passkey offer is closed */
+            204: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing full session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description CSRF check failed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     logout: {

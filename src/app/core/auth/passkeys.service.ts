@@ -14,8 +14,6 @@ export type PasskeyList = Schemas['PasskeyList'];
 type Configuration =
   operations['passkeyConfiguration']['responses'][200]['content']['application/json'];
 
-const HOSTS = ['quipu.tarimatwasi.com', 'quipu-dev.tarimatwasi.com'];
-
 @Injectable({ providedIn: 'root' })
 export class PasskeysService {
   private readonly http = inject(HttpClient);
@@ -44,13 +42,17 @@ export class PasskeysService {
     return this.http.get<PasskeyList>(this.base).pipe(timeout({ first: this.timing.timeoutMs }));
   }
 
+  /** The first offer after activation is declined: from now on a registration asks the password. */
+  declineFirstOffer(): Observable<null> {
+    return this.post('/first-offer/decline', null);
+  }
+
   revoke(id: string, body: Schemas['PasskeyPassword']): Observable<null> {
     return this.post(`/${encodeURIComponent(id)}/revoke`, body);
   }
 
+  /** The BFF decides (its RP ID and origin are checked at startup); here only the origin being served must match. */
   private availability(): Observable<boolean> {
-    if (this.location.protocol !== 'https:' || !HOSTS.includes(this.location.host))
-      return of(false);
     return this.http.get<Configuration>(`${this.base}/config`).pipe(
       timeout({ first: this.timing.timeoutMs }),
       map((settings) => settings.enabled && settings.origin === this.location.origin),

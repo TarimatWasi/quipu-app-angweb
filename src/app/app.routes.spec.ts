@@ -7,6 +7,7 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { firstValueFrom } from 'rxjs';
 import { AuthService } from '@core/auth/auth.service';
 import { routes } from './app.routes';
+import { answerPasskeysOff } from '@core/auth/passkeys-config.testing';
 
 async function setup() {
   TestBed.configureTestingModule({
@@ -51,6 +52,7 @@ async function setup() {
 
 describe('routes', () => {
   afterEach(() => {
+    answerPasskeysOff();
     const http = TestBed.inject(HttpTestingController);
     // The home of the administrator (A1) asks its summary and the bell of the bar its first page;
     // these tests are about the routes. A page that is gone already cancelled its read (a resource
@@ -427,7 +429,10 @@ describe('routes', () => {
       expect(heading()).toBe('Esta página no es para tu cuenta');
       // The page asks nothing; only the bell of the bar reads its own inbox.
       TestBed.inject(HttpTestingController).expectNone(
-        (req) => req.url.includes('/bff/') && !req.url.endsWith('/notifications'),
+        (req) =>
+          req.url.includes('/bff/') &&
+          !req.url.endsWith('/notifications') &&
+          !req.url.endsWith('/passkeys/config'),
       );
     });
 
