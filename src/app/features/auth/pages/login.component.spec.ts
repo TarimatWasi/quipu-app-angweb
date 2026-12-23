@@ -11,6 +11,7 @@ import { PasskeysService } from '@core/auth/passkeys.service';
 import { WebAuthn } from '@core/auth/webauthn';
 import { of } from 'rxjs';
 import { LoginComponent } from './login.component';
+import { answerPasskeysOff } from '@core/auth/passkeys-config.testing';
 
 const isLogin = (req: HttpRequest<unknown>) => req.url.endsWith('/bff/auth/login');
 const ADMIN = { role: 'ADMIN', name: 'admin@example.test', mustChangePassword: false };
@@ -101,6 +102,7 @@ async function setup(timing?: LoginTiming, url?: string, getPasskey?: WebAuthn['
 describe('LoginComponent', () => {
   afterEach(() => {
     vi.useRealTimers();
+    answerPasskeysOff();
     TestBed.inject(HttpTestingController).verify();
   });
 

@@ -9,6 +9,7 @@ import { firstValueFrom } from 'rxjs';
 import { AuthService, GuestType, Role } from '@core/auth/auth.service';
 import { accountEntriesFor, isCurrent, sectionsFor } from './app-nav';
 import { AppShellComponent } from './app-shell.component';
+import { answerPasskeysOff } from '@core/auth/passkeys-config.testing';
 
 const isLogin = (req: HttpRequest<unknown>) => req.url.endsWith('/bff/auth/login');
 const isLogout = (req: HttpRequest<unknown>) => req.url.endsWith('/bff/auth/logout');
@@ -109,6 +110,7 @@ async function openAccount(fixture: ComponentFixture<AppShellComponent>, name: s
 describe('AppShellComponent (P-01)', () => {
   afterEach(() => {
     TestBed.inject(MatDialog).closeAll();
+    answerPasskeysOff();
     TestBed.inject(HttpTestingController).verify();
   });
 

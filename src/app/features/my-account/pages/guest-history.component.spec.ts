@@ -11,6 +11,7 @@ import { fireEvent, within } from '@testing-library/dom';
 import type { GuestHistoryItem } from '../data/guest-payments.service';
 import type { GuestPayment } from '../data/own-payments';
 import { GuestHistoryComponent } from './guest-history.component';
+import { answerPasskeysOff } from '@core/auth/passkeys-config.testing';
 
 const isHistory = (req: HttpRequest<unknown>) =>
   req.method === 'GET' && req.url.endsWith('/bff/guest/payments');
@@ -132,6 +133,7 @@ const PAGE = (
 
 describe('GuestHistoryComponent (H4)', () => {
   afterEach(() => {
+    answerPasskeysOff();
     TestBed.inject(HttpTestingController).verify();
   });
 
