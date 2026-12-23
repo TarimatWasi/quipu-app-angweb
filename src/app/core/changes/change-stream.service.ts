@@ -26,6 +26,8 @@ export const CHANGES_ENABLED = new InjectionToken<boolean>('CHANGES_ENABLED', {
 const MAX_UNREADY_ATTEMPTS = 5;
 const BACKOFF_MS = [1000, 2000, 4000, 8000, 16000] as const;
 const OPAQUE_ERROR_FLOOR_MS = 30_000;
+/** A 429 means the session spent its requests of the minute: waiting less only spends the next ones too. */
+const RATE_LIMITED_FLOOR_MS = 60_000;
 
 /** One authenticated SSE connection per shell/tab, with controlled recovery and mounted resync. */
 @Injectable({ providedIn: 'root' })
@@ -182,6 +184,8 @@ export class ChangeStreamService {
       if (generation !== this.generation || this.stopped) return;
       if (error instanceof HttpErrorResponse && error.status === 401) {
         this.endSession();
+      } else if (error instanceof HttpErrorResponse && error.status === 429) {
+        this.schedule(RATE_LIMITED_FLOOR_MS);
       } else if (error instanceof HttpErrorResponse && error.status === 403) {
         this.needsRetry.set(true);
       } else {
