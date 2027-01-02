@@ -135,7 +135,15 @@ export class PaymentReviewComponent {
   protected readonly outcome = signal<Outcome | null>(null);
   protected readonly noneLeft = signal(false);
 
-  protected readonly entries = computed(() => proofEntries(this.payment()?.proofs ?? []));
+  /** Voucher images that did not load, by URL: a fresh link gets another try. */
+  private readonly unloadable = signal<ReadonlySet<string>>(new Set());
+  protected readonly entries = computed(() =>
+    proofEntries(this.payment()?.proofs ?? []).map((entry) =>
+      entry.url !== null && this.unloadable().has(entry.url)
+        ? { ...entry, view: 'missing' as const }
+        : entry,
+    ),
+  );
   protected readonly facts = computed(() => {
     const payment = this.payment();
     return payment ? payingFacts(payment) : null;
@@ -202,6 +210,10 @@ export class PaymentReviewComponent {
       !this.unseenVoucher() &&
       this.rawBalance()?.kind !== 'short',
   );
+  protected markUnloadable(url: string): void {
+    this.unloadable.update((urls) => new Set(urls).add(url));
+  }
+
   protected readonly atProofLimit = computed(
     () => (this.payment()?.proofs.length ?? 0) >= MAX_PROOFS,
   );

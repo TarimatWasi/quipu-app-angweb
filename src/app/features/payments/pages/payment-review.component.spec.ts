@@ -664,6 +664,17 @@ describe('PaymentReviewComponent (A5.2)', () => {
       2,
     );
   });
+  it('does not approve when the image of a voucher fails to load', async () => {
+    const { harness, page } = await setup(payment({ proofs: [proof()] }));
+
+    fireEvent.error(page().getByRole('img'));
+    await settle(harness);
+
+    expect(page().getByText('El voucher no se pudo mostrar.')).toBeTruthy();
+    expect(page().getByRole<HTMLButtonElement>('button', { name: 'Aprobar pago' }).disabled).toBe(
+      true,
+    );
+  });
 });
 
 async function setupMissing() {

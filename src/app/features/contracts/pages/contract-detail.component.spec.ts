@@ -163,7 +163,10 @@ describe('A4.2 «Detalle del contrato»', () => {
     await vi.waitFor(() => {
       expect(toast).toHaveBeenCalledWith('Contrato finalizado.', { tone: 'success' });
     });
-    expect(api.get).toHaveBeenCalledTimes(2);
+    // The contract is read again after the toast.
+    await vi.waitFor(() => {
+      expect(api.get).toHaveBeenCalledTimes(2);
+    });
   });
 
   it('does not finalize when the dialog is cancelled', async () => {
