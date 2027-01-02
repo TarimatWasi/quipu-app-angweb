@@ -1,5 +1,4 @@
 import { DialogSubmission } from '@shared/forms/dialog-submission';
-import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, ElementRef, inject, Injector, signal } from '@angular/core';
 import { FieldTree, form, FormField, FormRoot, required } from '@angular/forms/signals';
 import { MatDialog, MatDialogRef } from '@angular/material/dialog';
@@ -8,7 +7,7 @@ import { Router } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { AuthService } from '@core/auth/auth.service';
 import { BffError, toBffError } from '@core/http/bff-error';
-import { firstError, focusFirstProblem } from '@shared/forms/form-feedback';
+import { firstError, focusFirstProblem, focusWhenInvalid } from '@shared/forms/form-feedback';
 import { NewPasswordFieldComponent } from '@shared/forms/new-password-field.component';
 import { newPasswordRules } from '@shared/forms/new-password-rules';
 import { DialogFrameComponent } from '@shared/ui/dialog-frame/dialog-frame.component';
@@ -141,9 +140,7 @@ export class ChangePasswordDialogComponent {
     {
       submission: {
         action: () => this.change(),
-        onInvalid: () => {
-          focusFirstProblem(this.host, this.injector, GENERAL_ERROR_ID);
-        },
+        onInvalid: focusWhenInvalid(this.host, this.injector, GENERAL_ERROR_ID),
       },
     },
   );
@@ -186,11 +183,7 @@ export class ChangePasswordDialogComponent {
       try {
         await firstValueFrom(this.auth.changePassword(newPassword, currentPassword));
       } catch (error: unknown) {
-        if (error instanceof HttpErrorResponse && error.status === 401) {
-          // The session interceptor already forgot the session and goes to the login.
-          this.ref.close();
-          return undefined;
-        }
+        if (this.submission.sessionEnded(error)) return undefined;
         return this.failure(toBffError(error));
       }
 

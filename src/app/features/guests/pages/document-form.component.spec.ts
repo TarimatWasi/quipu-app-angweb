@@ -5,6 +5,7 @@ import {
   TestRequest,
 } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { ChangeResourcesService } from '@core/changes/change-resources.service';
 import { MatDialog } from '@angular/material/dialog';
 import { MATERIAL_ANIMATIONS } from '@angular/material/core';
 import { provideRouter, Router } from '@angular/router';
@@ -48,7 +49,9 @@ const squash = (text: string | null | undefined) => (text ?? '').replace(/\s+/g,
 
 async function settle(harness: RouterTestingHarness) {
   await new Promise((resolve) => setTimeout(resolve, 0));
-  await harness.fixture.whenStable();
+  // A resource keeps the app unstable while it reads: tick instead of waiting for it.
+  TestBed.tick();
+  harness.detectChanges();
 }
 
 async function setup(guest: object = pending(), status = 200) {
@@ -100,6 +103,18 @@ describe('DocumentFormComponent (A3.5 document of a pending guest, approved canv
   afterEach(() => {
     TestBed.inject(MatDialog).closeAll();
     TestBed.inject(HttpTestingController).verify();
+  });
+
+  it('preserves an edited document on external changes and reloads only on explicit choice', async () => {
+    const ui = await setup(pending());
+    await ui.type('70419999');
+    TestBed.inject(ChangeResourcesService).changed(['admin.guest:g1']);
+    TestBed.tick();
+    expect(ui.page().getByLabelText(NUMBER)).toHaveProperty('value', '70419999');
+    ui.http.expectNone(isGuest);
+    await ui.click(ui.page().getByRole('button', { name: 'Volver a cargar' }));
+    await ui.flush(await ui.expect1(isGuest), pending({ documentNumber: '70418888', version: 4 }));
+    expect(ui.page().getByLabelText(NUMBER)).toHaveProperty('value', '70418888');
   });
 
   it('keeps the initial error visible while retrying without drawing another skeleton', async () => {
@@ -269,14 +284,14 @@ describe('DocumentFormComponent (A3.5 document of a pending guest, approved canv
       'El documento solo se corrige antes de que el huésped active su acceso',
       'documentNumber',
     ],
-    ['VALIDATION_ERROR', 'Tipo de documento no válido', 'documentType'],
-  ])('shows %s with the BFF message under the document', async (code, message, field) => {
+    ['VALIDATION_ERROR', 'Revisa el número de documento.', 'documentType'],
+  ])('shows %s with the catalog text under the document', async (code, message, field) => {
     const ui = await setup();
     await ui.type('45678912');
     await ui.click(ui.save());
     await ui.flush(
       await ui.expect1(isUpdate),
-      { code, message, field },
+      { code, message: 'texto del servidor', field },
       code === 'VALIDATION_ERROR' ? 400 : 409,
     );
 

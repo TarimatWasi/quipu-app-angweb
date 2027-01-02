@@ -10,11 +10,13 @@ import {
 } from '../data/account-views';
 import { nowInstant, today } from '../data/mock-dates';
 import type { MockDb, PaymentRecord } from '../data/mock-db';
+import { ownContracts } from '../data/guest-views';
 import { guestPayment, paymentSummary } from '../data/payment-views';
 import { readProofsUpload } from '../mock-multipart';
 import { invalid, notFound, ok, paginate, raise } from '../mock-reply';
 import type { GuestType, MockContext, MockRequest, MockRoute } from '../mock-types';
 import { checkTargetFree, createPayment, proofsFrom } from './payment-actions';
+import { notify } from './notifications.handlers';
 
 type Schemas = components['schemas'];
 
@@ -36,6 +38,7 @@ async function correct(ctx: MockContext, req: MockRequest, type: GuestType) {
   payment.status = 'PENDING';
   payment.rejectionReason = null;
   payment.submittedAt = nowInstant();
+  proofSubmitted(ctx.db, payment);
   return ok(paymentSummary(ctx.db, payment));
 }
 
@@ -64,6 +67,16 @@ function history(db: MockDb, guestId: string): Schemas['GuestHistoryItem'][] {
   return [...payments, ...refunds].sort((a, b) => b.at.localeCompare(a.at)).map(({ item }) => item);
 }
 
+/** The administrators' bell hears of a proof the guest sent (PAYMENT_PROOF_SUBMITTED). */
+function proofSubmitted(db: MockDb, payment: PaymentRecord): void {
+  notify(db, {
+    audience: 'ADMIN',
+    type: 'PAYMENT_PROOF_SUBMITTED',
+    target: { kind: 'PAYMENT', id: payment.id },
+    guestId: payment.guestId,
+  });
+}
+
 async function uploadForPeriod(req: MockRequest, ctx: MockContext) {
   const { guestId } = ctx.requireGuest('CONTRACT');
   const upload = await readProofsUpload(req.body);
@@ -81,6 +94,7 @@ async function uploadForPeriod(req: MockRequest, ctx: MockContext) {
   }
   const proofs = proofsFrom(ctx.db, upload, 'GUEST');
   const payment = createPayment(ctx.db, guestId, target, proofs, charged.creditApplied);
+  proofSubmitted(ctx.db, payment);
   return ok(paymentSummary(ctx.db, payment), 201);
 }
 
@@ -94,6 +108,7 @@ async function uploadForStay(req: MockRequest, ctx: MockContext) {
   const target = { stayId: stay.id };
   checkTargetFree(ctx.db, target);
   const payment = createPayment(ctx.db, guestId, target, proofsFrom(ctx.db, upload, 'GUEST'));
+  proofSubmitted(ctx.db, payment);
   return ok(paymentSummary(ctx.db, payment), 201);
 }
 
@@ -101,8 +116,11 @@ function stayPaymentStatus(db: MockDb, guestId: string): Schemas['StayPaymentSta
   const stay = currentStay(db, guestId) ?? notFound();
   const view = stayView(db, stay);
   const payment = view.paymentId === null ? undefined : db.payment(view.paymentId);
+  const environment = db.environment(stay.environmentId);
   return {
     stayId: stay.id,
+    environmentCode: environment?.code ?? null,
+    environmentType: environment?.type ?? null,
     startDate: stay.startDate,
     endDate: stay.endDate,
     status: view.paymentStatus,
@@ -122,6 +140,13 @@ export const GUEST_ROUTES: readonly MockRoute[] = [
     handler: (_req, ctx) => {
       const { guestId } = ctx.requireGuest('CONTRACT');
       return ok(guestPeriods(ctx.db, guestId).map(periodStatus));
+    },
+  },
+  {
+    key: 'GET /bff/guest/contract',
+    handler: (_req, ctx) => {
+      const { guestId } = ctx.requireGuest('CONTRACT');
+      return ok(ownContracts(ctx.db, guestId) ?? notFound());
     },
   },
   {

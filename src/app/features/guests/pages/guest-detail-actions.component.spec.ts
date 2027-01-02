@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { ChangeResourcesService } from '@core/changes/change-resources.service';
 import { MatDialog } from '@angular/material/dialog';
 import { fireEvent, screen, within } from '@testing-library/dom';
 import { of, Subject, throwError } from 'rxjs';
@@ -8,6 +9,20 @@ import { squash, words, httpError, guestOf, month, GRANT, setup } from './guest-
 describe('GuestDetailComponent actions (A3.3, A3.4, A3.6 and the account email)', () => {
   afterEach(() => {
     TestBed.inject(MatDialog).closeAll();
+  });
+
+  it('preserves the account email dialog draft when its guest changes', async () => {
+    const ui = await setup();
+    await ui.click(ui.page().getByRole('button', { name: /^Cambiar correo/ }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Cambiar correo' }));
+    const field = dialog.getByLabelText<HTMLInputElement>('Correo');
+    fireEvent.input(field, { target: { value: 'borrador@example.test' } });
+    const calls = ui.service.get.mock.calls.length;
+    TestBed.inject(ChangeResourcesService).changed(['admin.guest:g1']);
+    TestBed.tick();
+    expect(field.value).toBe('borrador@example.test');
+    expect(ui.service.get).toHaveBeenCalledTimes(calls);
+    expect(ui.page().getByText('Hay cambios en la información de esta pantalla.')).toBeTruthy();
   });
 
   const noContract = () => of(guestOf({ contract: undefined }));
@@ -49,6 +64,9 @@ describe('GuestDetailComponent actions (A3.3, A3.4, A3.6 and the account email)'
     expect(notice.getAllByRole('button').map((button) => squash(button.textContent))).toEqual([
       'Cerrar',
     ]);
+    expect(notice.getByRole('link', { name: 'Ver contrato vigente' }).getAttribute('href')).toMatch(
+      /^[/]admin[/]contracts[/].+/,
+    );
     expect(known.service.deactivate).not.toHaveBeenCalled();
     await known.click(notice.getByRole('button', { name: 'Cerrar' }));
     expect(screen.queryByRole('alertdialog')).toBeNull();
@@ -117,7 +135,7 @@ describe('GuestDetailComponent actions (A3.3, A3.4, A3.6 and the account email)'
       documentNumber: '70412233',
       type: 'CONTRACT',
       phone: '987 654 321',
-      contactEmail: 'luis@example.com',
+      email: 'luis@example.com',
       access: GRANT,
       regenerated: true,
     });
@@ -148,9 +166,9 @@ describe('GuestDetailComponent actions (A3.3, A3.4, A3.6 and the account email)'
 
   it('checks the account email, says a taken one under the field and saves it', async () => {
     const ui = await setup();
-    await ui.click(ui.page().getByRole('button', { name: 'Cambiar correo de cuenta' }));
-    const dialog = within(screen.getByRole('dialog', { name: 'Correo de cuenta' }));
-    const field = dialog.getByLabelText<HTMLInputElement>('Correo de cuenta');
+    await ui.click(ui.page().getByRole('button', { name: /^Cambiar correo/ }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Cambiar correo' }));
+    const field = dialog.getByLabelText<HTMLInputElement>('Correo');
     expect(field.value).toBe('luis@example.com');
     const errorOf = () =>
       (field.getAttribute('aria-describedby') ?? '')
@@ -161,7 +179,7 @@ describe('GuestDetailComponent actions (A3.3, A3.4, A3.6 and the account email)'
 
     fireEvent.input(field, { target: { value: '' } });
     await ui.click(dialog.getByRole('button', { name: 'Guardar correo' }));
-    expect(errorOf()).toBe('Escribe el correo de cuenta.');
+    expect(errorOf()).toBe('Escribe el correo.');
     fireEvent.input(field, { target: { value: 'no-es-correo' } });
     await ui.click(dialog.getByRole('button', { name: 'Guardar correo' }));
     expect(errorOf()).toBe('Escribe un correo válido.');
@@ -181,7 +199,7 @@ describe('GuestDetailComponent actions (A3.3, A3.4, A3.6 and the account email)'
     await ui.click(dialog.getByRole('button', { name: 'Guardar correo' }));
     expect(ui.service.setAccountEmail).toHaveBeenLastCalledWith('g1', 'nueva@example.com');
     await vi.waitFor(() => {
-      expect(ui.toast()).toBe('Correo de cuenta guardado.');
+      expect(ui.toast()).toBe('Correo guardado.');
     });
     expect(screen.queryByRole('dialog')).toBeNull();
   });
@@ -210,13 +228,15 @@ describe('GuestDetailComponent actions (A3.3, A3.4, A3.6 and the account email)'
       ui.service.get.mockReturnValue(throwError(() => httpError(503)));
       await ui.click(within(ui.panel()).getByRole('button', { name: 'Reactivar huésped' }));
       await new Promise((resolve) => setTimeout(resolve, 0));
-      await ui.harness.fixture.whenStable();
+      // A resource keeps the app unstable while it reads: tick instead of waiting for it.
+      TestBed.tick();
       expect(squash(ui.page().getByRole('alert').textContent)).toContain(
         'No se pudo cargar el huésped',
       );
 
       vi.advanceTimersByTime(60_000);
-      await ui.harness.fixture.whenStable();
+      // A resource keeps the app unstable while it reads: tick instead of waiting for it.
+      TestBed.tick();
       expect(squash(ui.page().getByRole('alert').textContent)).toContain(
         'No se pudo cargar el huésped',
       );
@@ -344,7 +364,8 @@ describe('GuestDetailComponent actions (A3.3, A3.4, A3.6 and the account email)'
       ui.service.reactivate.mockReturnValueOnce(reactivation);
       await ui.click(within(ui.panel()).getByRole('button', { name: 'Reactivar huésped' }));
       await ui.router.navigateByUrl('/admin/guests/g2');
-      await ui.harness.fixture.whenStable();
+      // A resource keeps the app unstable while it reads: tick instead of waiting for it.
+      TestBed.tick();
       expect(ui.page().getByRole('heading', { level: 1, name: 'Ana Torres' })).toBeTruthy();
       ui.service.get.mockClear();
       return { ui, reactivation };
@@ -355,9 +376,11 @@ describe('GuestDetailComponent actions (A3.3, A3.4, A3.6 and the account email)'
 
       reactivation.next({ id: 'g1', status: 'ACTIVE' });
       reactivation.complete();
-      await ui.harness.fixture.whenStable();
+      // A resource keeps the app unstable while it reads: tick instead of waiting for it.
+      TestBed.tick();
       await new Promise((resolve) => setTimeout(resolve, 0));
-      await ui.harness.fixture.whenStable();
+      // A resource keeps the app unstable while it reads: tick instead of waiting for it.
+      TestBed.tick();
 
       expect(ui.service.get).not.toHaveBeenCalled();
       expect(ui.router.url).toBe('/admin/guests/g2');
@@ -373,7 +396,8 @@ describe('GuestDetailComponent actions (A3.3, A3.4, A3.6 and the account email)'
         httpError(409, { code: 'GUEST_HAS_PENDING_DEBT', periods: ['2026-10'], debts: [] }),
       );
       await new Promise((resolve) => setTimeout(resolve, 0));
-      await ui.harness.fixture.whenStable();
+      // A resource keeps the app unstable while it reads: tick instead of waiting for it.
+      TestBed.tick();
 
       expect(screen.queryByRole('alertdialog')).toBeNull();
       expect(ui.toast()).toBe('');
@@ -389,14 +413,16 @@ describe('GuestDetailComponent actions (A3.3, A3.4, A3.6 and the account email)'
       ui.service.reactivate.mockReturnValueOnce(reactivation);
       await ui.click(within(ui.panel()).getByRole('button', { name: 'Reactivar huésped' }));
       await ui.router.navigateByUrl('/admin/guests');
-      await ui.harness.fixture.whenStable();
+      // A resource keeps the app unstable while it reads: tick instead of waiting for it.
+      TestBed.tick();
       ui.service.get.mockClear();
 
       reactivation.error(
         httpError(409, { code: 'GUEST_HAS_PENDING_DEBT', periods: ['2026-10'], debts: [] }),
       );
       await new Promise((resolve) => setTimeout(resolve, 0));
-      await ui.harness.fixture.whenStable();
+      // A resource keeps the app unstable while it reads: tick instead of waiting for it.
+      TestBed.tick();
 
       expect(screen.queryByRole('alertdialog')).toBeNull();
       expect(ui.service.get).not.toHaveBeenCalled();
@@ -413,13 +439,15 @@ describe('GuestDetailComponent actions (A3.3, A3.4, A3.6 and the account email)'
         within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Desactivar huésped' }),
       );
       await ui.router.navigateByUrl('/admin/guests/g2');
-      await ui.harness.fixture.whenStable();
+      // A resource keeps the app unstable while it reads: tick instead of waiting for it.
+      TestBed.tick();
       ui.service.get.mockClear();
 
       deactivation.next(null);
       deactivation.complete();
       await new Promise((resolve) => setTimeout(resolve, 0));
-      await ui.harness.fixture.whenStable();
+      // A resource keeps the app unstable while it reads: tick instead of waiting for it.
+      TestBed.tick();
 
       expect(ui.service.get).not.toHaveBeenCalled();
       expect(ui.toast()).toBe('');

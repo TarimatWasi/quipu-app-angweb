@@ -1,3 +1,7 @@
+@if (changesStale()) {
+  <app-changes-notice (reload)="reloadChanges()" />
+}
+
 <app-page-header
   heading="Revisar pago"
   backLink="/admin/payments"
@@ -66,6 +70,7 @@
       [maxProofs]="maxProofs"
       [busy]="blocked()"
       (add)="addProof()"
+      (unloadable)="markUnloadable($event)"
     />
 
     <div class="side">

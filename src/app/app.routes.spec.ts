@@ -7,6 +7,7 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { firstValueFrom } from 'rxjs';
 import { AuthService } from '@core/auth/auth.service';
 import { routes } from './app.routes';
+import { answerPasskeysOff } from '@core/auth/passkeys-config.testing';
 
 async function setup() {
   TestBed.configureTestingModule({
@@ -51,13 +52,25 @@ async function setup() {
 
 describe('routes', () => {
   afterEach(() => {
-    TestBed.inject(HttpTestingController).verify();
+    answerPasskeysOff();
+    const http = TestBed.inject(HttpTestingController);
+    // The home of the administrator (A1) asks its summary and the bell of the bar its first page;
+    // these tests are about the routes. A page that is gone already cancelled its read (a resource
+    // does): only the open ones answer.
+    const background = /\/bff\/(admin\/dashboard|(admin|guest|temporary-guest)\/notifications)$/;
+    for (const request of http.match((req) => background.test(req.url))) {
+      if (!request.cancelled) request.error(new ProgressEvent('error'));
+    }
+    http.verify();
   });
 
   it('opens the login page at the root', async () => {
-    const { harness, router, text } = await setup();
+    const { harness, router, text, answerNoSession } = await setup();
 
-    await harness.navigateByUrl('/');
+    // The login asks the BFF whether the browser already has a session (TAR-318).
+    const navigation = harness.navigateByUrl('/');
+    await answerNoSession();
+    await navigation;
 
     expect(router.url).toBe('/login');
     expect(text()).toContain('Iniciar sesión');
@@ -149,6 +162,20 @@ describe('routes', () => {
     expect(router.url).toBe('/home');
   });
 
+  it('takes to /home a session that a reload restores when /login is typed in the address bar (TAR-318)', async () => {
+    const { harness, router } = await setup();
+
+    const navigation = harness.navigateByUrl('/login');
+    await vi.waitFor(() => {
+      TestBed.inject(HttpTestingController)
+        .expectOne((req) => req.url.endsWith('/bff/auth/me'))
+        .flush({ role: 'ADMIN', name: 'admin@example.test', mustChangePassword: false });
+    });
+    await navigation;
+
+    expect(router.url).toBe('/home');
+  });
+
   // RF-12: the change cannot be skipped from the client either (the BFF enforces it too).
   it('sends a session that must change its password from /home to /change-password', async () => {
     const { harness, router, signIn, text } = await setup();
@@ -189,9 +216,11 @@ describe('routes', () => {
   });
 
   it('opens the recovery pages without a session', async () => {
-    const { harness, router, text } = await setup();
+    const { harness, router, text, answerNoSession } = await setup();
 
-    await harness.navigateByUrl('/forgot-password');
+    const navigation = harness.navigateByUrl('/forgot-password');
+    await answerNoSession();
+    await navigation;
     expect(router.url).toBe('/forgot-password');
     expect(text()).toContain('Recuperar contraseña');
 
@@ -247,9 +276,11 @@ describe('routes', () => {
   });
 
   it('offers the recovery link on the login page and confirms an updated password', async () => {
-    const { harness, text } = await setup();
+    const { harness, text, answerNoSession } = await setup();
 
-    await harness.navigateByUrl('/login');
+    const navigation = harness.navigateByUrl('/login');
+    await answerNoSession();
+    await navigation;
     expect(text()).toContain('¿Olvidaste tu contraseña?');
     expect(text()).not.toContain('Contraseña actualizada');
 
@@ -396,7 +427,13 @@ describe('routes', () => {
 
       expect(address()).toBe('/temporary-guest/payment');
       expect(heading()).toBe('Esta página no es para tu cuenta');
-      TestBed.inject(HttpTestingController).expectNone((req) => req.url.includes('/bff/'));
+      // The page asks nothing; only the bell of the bar reads its own inbox.
+      TestBed.inject(HttpTestingController).expectNone(
+        (req) =>
+          req.url.includes('/bff/') &&
+          !req.url.endsWith('/notifications') &&
+          !req.url.endsWith('/passkeys/config'),
+      );
     });
 
     it('opens T2 for a temporary guest and keeps it away from H3 and H4', async () => {
@@ -412,7 +449,7 @@ describe('routes', () => {
       expect(heading()).toBe('Esta página no es para tu cuenta');
     });
 
-    it('shows the panels of my-account inside the home of dashboard, at /home', async () => {
+    it('shows the page of my-account inside the home of dashboard, at /home', async () => {
       const { harness, router, signIn, text } = await setup();
       await signIn(false, 'GUEST', 'TEMPORARY');
 
@@ -431,8 +468,8 @@ describe('routes', () => {
       expect(router.url).toBe('/home');
       await vi.waitFor(() => {
         harness.detectChanges();
-        expect(text()).toContain('Inicio');
-        expect(text()).toContain('Subir pago');
+        expect(text()).toContain('Estado de pago');
+        expect(text()).toContain('Subir voucher');
       });
     });
 

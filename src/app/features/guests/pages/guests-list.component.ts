@@ -1,10 +1,13 @@
-import { SkeletonBlockComponent } from '@shared/ui/skeleton/skeleton-block.component';
+import { ListFilterState } from '@shared/lists/list-page';
+import { countText } from '@shared/text/list-text';
+import { NowPanelComponent } from '@shared/ui/now-panel/now-panel.component';
 import { SkeletonContentDirective } from '@shared/ui/skeleton/skeleton-content.directive';
 import { PageLoadState } from '@shared/data/page-load-state';
 import type { PageRequest as CursorPageRequest } from '@shared/data/page-load-state';
+import { ListFiltersSkeletonComponent } from '@shared/ui/list-filters/list-filters-skeleton.component';
 import { Component, computed, DestroyRef, inject, signal } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
-import { form, FormField } from '@angular/forms/signals';
+import { FormField } from '@angular/forms/signals';
 import { RouterLink } from '@angular/router';
 import { catchError, map, of, Subject, switchMap } from 'rxjs';
 import { EmptyStateComponent } from '@shared/ui/empty-state/empty-state.component';
@@ -30,13 +33,11 @@ import type {
   GuestFilters,
   GuestPage,
   GuestQuery,
-  GuestSort,
   GuestSummary,
   GuestView,
   SortKey,
 } from '../model/guest-list';
 import {
-  countText,
   LOAD_ERROR_TEXT,
   NO_CURRENT_HEADING,
   NO_CURRENT_TEXT,
@@ -46,9 +47,9 @@ import {
   nowPanel,
 } from '../model/guest-list-texts';
 import type { PanelCounts } from '../model/guest-list-texts';
-import { nextSort } from '@shared/ui/data-table/list-sort';
 import { FieldControlDirective } from '@shared/ui/form-field/field-control.directive';
 import { FormFieldComponent } from '@shared/ui/form-field/form-field.component';
+import { watchChanges } from '@core/changes/change-resources.service';
 
 /** One read of the BFF: the first page of a query (`after` null) or the one after a cursor. */
 type PageRequest = CursorPageRequest<GuestQuery>;
@@ -67,6 +68,8 @@ const VIEWS: readonly { readonly view: GuestView; readonly label: string }[] = [
 @Component({
   selector: 'app-guests-list',
   imports: [
+    NowPanelComponent,
+    ListFiltersSkeletonComponent,
     FieldControlDirective,
     FormFieldComponent,
     EmptyStateComponent,
@@ -79,24 +82,21 @@ const VIEWS: readonly { readonly view: GuestView; readonly label: string }[] = [
     RouterLink,
     ShowMoreComponent,
     SkeletonComponent,
-    SkeletonBlockComponent,
     SkeletonContentDirective,
   ],
   templateUrl: './guests-list.component.html',
   styleUrl: './guests-list.component.scss',
 })
-export class GuestsListComponent {
+export class GuestsListComponent extends ListFilterState<GuestFilters, SortKey> {
   private readonly service = inject(GuestsListService);
 
   protected readonly views = VIEWS;
+  protected readonly viewNames = VIEWS.map((option) => option.label);
   protected readonly phoneSorts = PHONE_SORTS;
   protected readonly loadErrorText = LOAD_ERROR_TEXT;
   protected readonly noMatchHeading = NO_MATCH_HEADING;
 
   protected readonly view = signal<GuestView>('CURRENT');
-  protected readonly filters = signal<GuestFilters>(NO_FILTERS);
-  protected readonly filterForm = form(this.filters);
-  protected readonly sort = signal<GuestSort>(DEFAULT_SORT);
 
   private readonly guests = signal<readonly GuestSummary[]>([]);
   protected readonly nextCursor = signal<string | null>(null);
@@ -126,8 +126,9 @@ export class GuestsListComponent {
   protected readonly count = computed(() => countText(this.rows().length, this.loadedCount()));
   protected readonly panel = computed(() => {
     const counts = this.counts();
-    if (this.view() !== 'CURRENT' || counts === null) return null;
-    return nowPanel(counts, this.guests(), new Date());
+    if (counts === null) return null;
+    // The guests that expired are named from the loaded ones, which are the current ones only.
+    return nowPanel(counts, this.view() === 'CURRENT' ? this.guests() : [], new Date());
   });
   protected readonly emptyHeading = computed(() =>
     this.view() === 'CURRENT' ? NO_CURRENT_HEADING : NO_INACTIVE_HEADING,
@@ -137,8 +138,16 @@ export class GuestsListComponent {
   );
 
   constructor() {
+    super({ noFilters: NO_FILTERS, defaultSort: DEFAULT_SORT, phoneSorts: PHONE_SORTS });
     inject(DestroyRef).onDestroy(() => {
       this.pageLoad.invalidate();
+    });
+    watchChanges({
+      keys: ['admin.guests'],
+      reload: () => {
+        this.read({ query: this.query(), after: null });
+      },
+      busy: () => this.pageLoad.loading(),
     });
     // switchMap: a new view or filter drops the answer of the previous one.
     this.requests
@@ -166,32 +175,13 @@ export class GuestsListComponent {
     if (view === this.view()) return;
     this.pageLoad.reset();
     this.guests.set([]);
-    this.counts.set(null);
     this.view.set(view);
-    this.filters.set(NO_FILTERS);
-  }
-
-  protected clearFilters(): void {
     this.filters.set(NO_FILTERS);
   }
 
   /** «Ver sin activar»: only the guests pending activation, without any other filter. */
   protected showPending(): void {
     this.filters.set({ ...NO_FILTERS, state: 'PENDING_ACTIVATION' });
-  }
-
-  protected sortBy(key: SortKey): void {
-    this.sort.update((current) => nextSort(current, key));
-  }
-
-  protected searchFor(search: string): void {
-    this.filters.update((filters) => ({ ...filters, search }));
-  }
-
-  /** «Ordenar por» of a phone: always ascending, as its labels say. */
-  protected sortOnPhone(key: string): void {
-    const choice = PHONE_SORTS.find((option) => option.key === key);
-    if (choice) this.sort.set({ key: choice.key, direction: 'asc' });
   }
 
   protected more(): void {
@@ -232,9 +222,11 @@ export class GuestsListComponent {
       request.after === null ? page.content : [...loaded, ...page.content],
     );
     this.nextCursor.set(page.nextCursor);
-    this.counts.set({
-      pendingActivationCount: page.pendingActivationCount,
-      onboardingCount: page.onboardingCount,
-    });
+    if (this.view() === 'CURRENT') {
+      this.counts.set({
+        pendingActivationCount: page.pendingActivationCount,
+        onboardingCount: page.onboardingCount,
+      });
+    }
   }
 }

@@ -1,5 +1,5 @@
+import { MAX_EMAIL_LENGTH } from '@shared/forms/contact-rules';
 import { DialogSubmission } from '@shared/forms/dialog-submission';
-import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, ElementRef, inject, Injector, signal } from '@angular/core';
 import {
   email,
@@ -12,7 +12,7 @@ import {
 } from '@angular/forms/signals';
 import { MAT_DIALOG_DATA, MatDialog, MatDialogRef } from '@angular/material/dialog';
 import { firstValueFrom, Observable } from 'rxjs';
-import { firstError, focusFirstProblem } from '@shared/forms/form-feedback';
+import { firstError, focusFirstProblem, focusWhenInvalid } from '@shared/forms/form-feedback';
 import { DialogFrameComponent } from '@shared/ui/dialog-frame/dialog-frame.component';
 import {
   EMAIL_FIELD_HELP,
@@ -23,7 +23,7 @@ import {
   EMAIL_TITLE,
   emailProblem,
 } from '../model/detail-actions';
-import { callFailure, MAX_EMAIL_LENGTH } from '../model/new-guest';
+import { callFailure } from '../model/new-guest';
 import { NEW_GUEST_DIALOG_STYLES } from './new-guest-dialog.styles';
 import { FieldControlDirective } from '@shared/ui/form-field/field-control.directive';
 import { FormFieldComponent } from '@shared/ui/form-field/form-field.component';
@@ -41,8 +41,8 @@ const LEAD_ID = 'account-email-lead';
 const ERROR_ID = 'account-email-error';
 
 /**
- * A3.2 «Correo de cuenta» (RF-16, D-76) on P-16: the email the password recovery writes to, apart
- * from the contact email the guest changes. It checks it before calling the BFF (FE-ANG-FRM-03); a
+ * A3.2 «Cambiar correo» (RF-16, TAR-349) on P-16: the one email of the guest, the one the password
+ * recovery writes to; the administration changes it without a code. It checks it before calling the BFF (FE-ANG-FRM-03); a
  * taken email goes under the field, anything else above the buttons. Answers true once saved.
  */
 @Component({
@@ -55,7 +55,7 @@ const ERROR_ID = 'account-email-error';
           <p [id]="leadId">{{ lead }}</p>
           <app-form-field
             fieldId="account-email"
-            label="Correo de cuenta"
+            label="Correo"
             [help]="help"
             [error]="emailError()"
           >
@@ -116,9 +116,7 @@ export class AccountEmailDialogComponent {
     {
       submission: {
         action: () => this.save(),
-        onInvalid: () => {
-          focusFirstProblem(this.host, this.injector, ERROR_ID);
-        },
+        onInvalid: focusWhenInvalid(this.host, this.injector, ERROR_ID),
       },
     },
   );
@@ -140,11 +138,7 @@ export class AccountEmailDialogComponent {
         this.ref.close(true);
         return undefined;
       } catch (error: unknown) {
-        if (error instanceof HttpErrorResponse && error.status === 401) {
-          // The session interceptor already forgot the session and goes to the login.
-          this.ref.close();
-          return undefined;
-        }
+        if (this.submission.sessionEnded(error)) return undefined;
         const problem = emailProblem(callFailure(error));
         focusFirstProblem(this.host, this.injector, ERROR_ID);
         if (problem.place === 'general') {
@@ -157,7 +151,7 @@ export class AccountEmailDialogComponent {
   }
 }
 
-/** Opens «Correo de cuenta» described by its lead; `afterClosed()` gives true once saved. */
+/** Opens «Cambiar correo» described by its lead; `afterClosed()` gives true once saved. */
 export function openAccountEmailDialog(
   dialog: MatDialog,
   data: AccountEmailData,

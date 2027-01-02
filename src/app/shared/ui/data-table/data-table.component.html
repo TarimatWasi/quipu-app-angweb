@@ -10,12 +10,17 @@
     <ng-container [ngTemplateOutlet]="before" />
   }
   <div class="quipu-table-wrap" [class.quipu-only-wide]="card() !== null">
-    <table class="quipu-table">
+    <table class="quipu-table quipu-table--fixed">
       <caption class="cdk-visually-hidden">
         {{
           caption()
         }}
       </caption>
+      <colgroup>
+        @for (header of headers(); track header.key) {
+          <col [appColumnWidth]="header.columnWidth" />
+        }
+      </colgroup>
       <thead>
         <tr>
           @for (header of headers(); track header.key) {
@@ -98,6 +103,18 @@
                 }
               }
             </tr>
+            @if (detail(); as detailTemplate) {
+              @if (openRows().includes(rowId()(row))) {
+                <tr class="quipu-detail-row">
+                  <td [attr.colspan]="headers().length">
+                    <ng-container
+                      [ngTemplateOutlet]="detailTemplate"
+                      [ngTemplateOutletContext]="{ $implicit: row, index }"
+                    />
+                  </td>
+                </tr>
+              }
+            }
           }
         }
       </tbody>

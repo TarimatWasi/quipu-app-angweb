@@ -13,6 +13,8 @@
           help="JPG, PNG o PDF, hasta 5 MB. Puede ser la foto del recibo que entregaste."
           [fileName]="file()?.name ?? null"
           [error]="fileError()"
+          [removable]="true"
+          [camera]="false"
           (chosen)="picked($event)"
         />
       } @else {
@@ -36,7 +38,6 @@
         <app-proof-method-field
           fieldId="proof-method"
           [value]="method()"
-          placeholder="Por ejemplo, Yape"
           (valueChange)="method.set($event)"
         />
       }

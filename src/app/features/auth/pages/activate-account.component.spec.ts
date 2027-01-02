@@ -5,7 +5,7 @@ import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, provideRouter, Router } from '@angular/router';
 import { fireEvent, within } from '@testing-library/dom';
 import { AuthService } from '@core/auth/auth.service';
-import { credentialsInterceptor } from '@core/interceptors/credentials.interceptor';
+import { credentialsInterceptor } from '@core/http/credentials.interceptor';
 import { ActivateAccountComponent } from './activate-account.component';
 
 const isActivate = (req: HttpRequest<unknown>) => req.url.endsWith('/bff/auth/activate');
@@ -113,6 +113,8 @@ describe('ActivateAccountComponent (A0.4, CU-24)', () => {
       guestType: 'CONTRACT',
       name: 'Luis Huamán',
       mustChangePassword: false,
+      guestStatus: 'ONBOARDING',
+      nextOnboardingStep: 'PERSONAL_DATA',
     });
   });
 
@@ -149,6 +151,22 @@ describe('ActivateAccountComponent (A0.4, CU-24)', () => {
     expect(await ui.findByText(DEAD_TEXT)).toBeTruthy();
     expect(ui.getByRole('link', { name: 'Ir a iniciar sesión' })).toBeTruthy();
     expect(ui.queryByLabelText('Contraseña')).toBeNull();
+  });
+
+  it('tells the person to wait when the server rate-limits the activation, and keeps the form', async () => {
+    const { ui, fill, submit, request } = await setup();
+    await fill(VALID);
+    await submit();
+
+    (await request()).flush(
+      { code: 'RATE_LIMITED', message: 'x' },
+      { status: 429, statusText: 'Too Many Requests' },
+    );
+
+    expect(
+      await ui.findByText('Demasiados intentos, espera un momento antes de volver a intentar'),
+    ).toBeTruthy();
+    expect(ui.getByLabelText('Contraseña')).toBeTruthy();
   });
 
   it('shows a disabled account as a general error and keeps the form', async () => {

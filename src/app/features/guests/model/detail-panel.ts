@@ -6,11 +6,12 @@ import {
   formatPeriod,
   monthName,
 } from '@shared/payments/payment-format';
+import { countdownText } from './access';
 import { joinWords, onboardingSteps } from './detail-side';
 import { isAccessExpired, limaDay, whenText } from './guest-list-texts';
 import { stayDatesWithYear } from './guest-texts';
-import { openPayment, PERIOD_BADGES, registerPayment } from './period-rows';
-import type { PaymentAction, PeriodState, StateBadge } from './period-rows';
+import { openPayment, PERIOD_BADGES, registerPayment } from '@shared/payments/period-rows';
+import type { PaymentAction, PeriodState, StateBadge } from '@shared/payments/period-rows';
 
 /** A3.2 «Lo que toca ahora»: one figure, its context and at most one primary action. */
 
@@ -110,10 +111,10 @@ export const EXPIRED_AFTER_REACTIVATION_TEXT =
 export const EXPIRED_TEXT =
   'Nadie lo usó a tiempo. Genera otro y entrégaselo: el anterior ya no sirve.';
 
-/** «18 min», «3 h» or «2 días» left to use the access. */
+/** «18:00» (minutes and seconds, as the page of the access counts), «3 h» or «2 días» left to use the access. */
 function timeLeft(ms: number): string {
+  if (ms < 3_600_000) return countdownText(ms);
   const minutes = Math.ceil(ms / 60_000);
-  if (minutes < 60) return `${String(minutes)} min`;
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return `${String(hours)} h`;
   const days = Math.floor(hours / 24);
@@ -264,17 +265,36 @@ function reviewPanel(guest: GuestDetail, waiting: readonly Charge[], now: Date):
 export const NO_CONTRACT_TEXT =
   'Su cuenta está activa, pero aún no tiene contrato: cárgalo para empezar a cobrarle.';
 
+/**
+ * Why a guest with a contract type has none in force: it never had one, or its last one ended
+ * (TAR-361; the BFF sends the last contract when all ended, with the rule of H2).
+ */
+function noContractText(contract: GuestDetail['contract']): string {
+  const next = ': carga uno nuevo para seguir cobrándole.';
+  if (contract?.status === 'EXPIRED' && contract.endDate) {
+    return `Su contrato venció el ${formatDate(contract.endDate)}${next}`;
+  }
+  if (contract?.status === 'TERMINATED' && contract.terminatedAt) {
+    return `Su contrato se finalizó el ${formatDate(contract.terminatedAt)}${next}`;
+  }
+  return NO_CONTRACT_TEXT;
+}
+
 /** 9 and 10: nothing owed nor waiting. */
 function quietPanel(guest: GuestDetail, charges: readonly Charge[]): DetailPanel {
   if (guest.type === 'CONTRACT' && guest.contract?.status !== 'ACTIVE') {
-    // TODO(TAR-211): «Cargar contrato» once the contracts screen exists.
     return {
       figure: 'Sin contrato',
       alarm: false,
       label: '',
       badge: null,
-      text: NO_CONTRACT_TEXT,
-      action: null,
+      text: noContractText(guest.contract),
+      action: {
+        kind: 'link',
+        label: 'Cargar contrato',
+        link: ['/admin/contracts/new'],
+        query: { guestId: guest.id },
+      },
     };
   }
   const paid = charges.filter((charge) => charge.state === 'PAID').at(-1);

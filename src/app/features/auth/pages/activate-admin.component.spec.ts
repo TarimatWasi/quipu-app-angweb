@@ -4,7 +4,7 @@ import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
 import { fireEvent, within } from '@testing-library/dom';
-import { credentialsInterceptor } from '@core/interceptors/credentials.interceptor';
+import { credentialsInterceptor } from '@core/http/credentials.interceptor';
 import { ActivateAdminComponent } from './activate-admin.component';
 
 const isReset = (req: HttpRequest<unknown>) => req.url.endsWith('/bff/auth/reset-password');
@@ -105,6 +105,10 @@ describe('ActivateAdminComponent (A0.5, RF-22)', () => {
     await submit();
     expect(ui.getByText('Máximo 100 caracteres')).toBeTruthy();
 
+    await fill('Rosa	Quispe', VALID);
+    await submit();
+    expect(ui.getByText('El nombre no admite saltos de línea ni tabulaciones')).toBeTruthy();
+
     controller.expectNone(isReset);
   });
 
@@ -182,6 +186,22 @@ describe('ActivateAdminComponent (A0.5, RF-22)', () => {
     expect(await ui.findByText(EXPIRED_TEXT)).toBeTruthy();
     expect(ui.getByRole('link', { name: 'Pedir un enlace nuevo' })).toBeTruthy();
     expect(ui.queryByLabelText('Nombre completo')).toBeNull();
+  });
+
+  it('tells the person to wait when the server rate-limits the activation, and keeps the form', async () => {
+    const { ui, fill, submit, request } = await setup();
+    await fill(NAME, VALID);
+    await submit();
+
+    (await request()).flush(
+      { code: 'RATE_LIMITED', message: 'x' },
+      { status: 429, statusText: 'Too Many Requests' },
+    );
+
+    expect(
+      await ui.findByText('Demasiados intentos, espera un momento antes de volver a intentar'),
+    ).toBeTruthy();
+    expect(ui.getByLabelText('Nombre completo')).toBeTruthy();
   });
 
   it('shows a general error when the server cannot be reached', async () => {

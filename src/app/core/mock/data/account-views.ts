@@ -37,7 +37,8 @@ export function contractPeriods(
   pool: CreditPool = { available: db.credit(contract.guestId).balance },
 ): ContractPeriod[] {
   const current = today().slice(0, 7);
-  const end = contract.endDate?.slice(0, 7) ?? current;
+  // A finalized contract charges up to the month it was finalized (RN-21, D-31).
+  const end = (contract.terminatedAt ?? contract.endDate)?.slice(0, 7) ?? current;
   const last = end < current ? end : current;
   let available = pool.available;
   return monthsBetween(contract.startDate.slice(0, 7), last).map((period) => {
@@ -220,6 +221,34 @@ export function payablePeriods(db: MockDb, guestId: string): PayablePeriod[] {
   return [...contractPayables(db, guestId), ...stayPayables(db, guestId)];
 }
 
+/** What is owed: overdue, or with its payment rejected once its due date passed (RN-25). */
+function isOwed(item: PayablePeriod): boolean {
+  return item.status === 'OVERDUE' || (item.status === 'REJECTED' && item.dueDate < today());
+}
+
+/** The periods and stays a guest owes, oldest first (RN-25, RN-35). */
+export function owedPayables(db: MockDb, guestId: string): PayablePeriod[] {
+  return payablePeriods(db, guestId).filter(isOwed);
+}
+
+/** The 409 GUEST_HAS_PENDING_DEBT body for what a guest owes. */
+export function pendingDebtError(
+  owed: readonly PayablePeriod[],
+): Schemas['GuestHasPendingDebtError'] {
+  return {
+    code: 'GUEST_HAS_PENDING_DEBT',
+    message: 'El huésped tiene deuda pendiente',
+    periods: owed.map((item) => item.period ?? item.dueDate.slice(0, 7)),
+    debts: owed.map((item) => ({
+      period: item.period,
+      stayId: item.stayId,
+      stayStartDate: item.stayStartDate,
+      stayEndDate: item.stayEndDate,
+      amountDue: item.amountDue,
+    })),
+  };
+}
+
 /** Who occupies an environment on `day`, from contracts and stays (RN-20). */
 function occupantOn(db: MockDb, environment: Environment, day: string): Schemas['Occupant'] | null {
   const contract = db.data.contracts.find(
@@ -256,8 +285,38 @@ function occupantOn(db: MockDb, environment: Environment, day: string): Schemas[
       };
 }
 
+/** The contract or the stay of an environment that starts after `day`, the nearest one (RN-20). */
+function nextOccupantAfter(
+  db: MockDb,
+  environment: Environment,
+  day: string,
+): Schemas['Occupant'] | null {
+  const next = [...db.data.contracts, ...db.data.stays]
+    .filter((item) => item.environmentId === environment.id && item.startDate > day)
+    .filter((item) => !('status' in item) || item.status === 'ACTIVE')
+    .sort((a, b) => a.startDate.localeCompare(b.startDate))[0];
+  return next === undefined ? null : occupantOn(db, environment, next.startDate);
+}
+
+/** When it became free: the end of the last contract or stay, else when it was created. */
+function freeSinceOf(db: MockDb, environment: Environment, day: string): string {
+  const ends = [...db.data.contracts, ...db.data.stays]
+    .filter((item) => item.environmentId === environment.id && item.startDate <= day)
+    .map((item) => item.endDate ?? '')
+    .filter((end) => end !== '' && end < day);
+  return ends.sort((a, b) => a.localeCompare(b)).at(-1) ?? environment.freeSince ?? day;
+}
+
+/** The environment as the BFF answers it: who is in it today, who comes next, since when it is free. */
 export function environmentView(db: MockDb, environment: Environment): Environment {
-  return { ...environment, occupant: occupantOn(db, environment, today()) };
+  const day = today();
+  const occupant = occupantOn(db, environment, day);
+  return {
+    ...environment,
+    occupant,
+    nextOccupant: nextOccupantAfter(db, environment, day),
+    freeSince: occupant === null ? freeSinceOf(db, environment, day) : null,
+  };
 }
 
 /**

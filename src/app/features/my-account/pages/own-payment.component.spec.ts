@@ -1,3 +1,4 @@
+import { ChangeResourcesService } from '@core/changes/change-resources.service';
 import { HttpRequest, provideHttpClient } from '@angular/common/http';
 import {
   HttpTestingController,
@@ -10,13 +11,31 @@ import { MATERIAL_ANIMATIONS } from '@angular/material/core';
 import { provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { fireEvent, within } from '@testing-library/dom';
+import type { BoundFunctions, queries } from '@testing-library/dom';
 import type { PeriodStatus } from '../data/guest-payments.service';
 import type { GuestPayment } from '../data/own-payments';
 import type { StayPaymentStatus } from '../data/temporary-guest-payments.service';
-import { OWN_PROOF_LIMIT_TEXT, OwnPaymentComponent, SENT_TEXT } from './own-payment.component';
-import { ToastService } from '@shared/ui/toast/toast.service';
-/** The text of the toast the screen asked for, or '' when there is none. */
-const toastText = () => TestBed.inject(ToastService).current()?.text ?? '';
+import { OwnPaymentComponent } from './own-payment.component';
+import { OWN_PROOF_LIMIT_TEXT } from '../model/own-payment';
+/** «Pago enviado»: the screen says it, and leads back instead of leaving. */
+function expectSent(
+  ui: { page: () => BoundFunctions<typeof queries> },
+  what: string,
+  home: string,
+) {
+  expect(ui.page().getByText('Pago enviado')).toBeTruthy();
+  expect(
+    ui
+      .page()
+      .getByText(
+        `${what} está en revisión. Verás el resultado en tu ${home.toLowerCase()}; si no se aprueba, te diremos por qué y podrás corregirlo.`,
+      ),
+  ).toBeTruthy();
+  // The one of the header and the button of the panel both lead back.
+  const links = ui.page().getAllByRole('link', { name: `Volver a ${home}` });
+  expect(links.map((link) => link.getAttribute('href'))).toEqual(['/home', '/home']);
+  expect(ui.page().queryByRole('button', { name: /^Enviar/ })).toBeNull();
+}
 
 const isStatus = (req: HttpRequest<unknown>) => req.url.endsWith('/bff/guest/account-status');
 const isStay = (req: HttpRequest<unknown>) =>
@@ -58,6 +77,8 @@ function stay(overrides: Partial<StayPaymentStatus> = {}): StayPaymentStatus {
     stayId: 'stay1',
     startDate: '2026-10-20',
     endDate: '2026-10-31',
+    environmentCode: 'C1',
+    environmentType: 'CABIN',
     status: 'UNPAID',
     agreedAmount: 400,
     paymentId: null,
@@ -100,7 +121,9 @@ function payment(overrides: Partial<GuestPayment> = {}): GuestPayment {
 
 async function settle(harness: RouterTestingHarness) {
   await new Promise((resolve) => setTimeout(resolve, 0));
-  await harness.fixture.whenStable();
+  // A resource keeps the app unstable while it reads: tick instead of waiting for it.
+  TestBed.tick();
+  harness.detectChanges();
 }
 
 async function setup(url: string) {
@@ -203,15 +226,36 @@ async function newContractPayment(url = '/guest/payments/new') {
 /** The single proof as cash of `amount`. */
 async function cash(ui: Ui, n: number, amount: string) {
   await ui.click(ui.proof(n).getByRole('button', { name: 'Efectivo, sin voucher' }));
-  await ui.type(ui.proof(n).getByLabelText('Monto (S/)'), amount);
+  await ui.type(ui.proof(n).getByLabelText('Monto en efectivo'), amount);
 }
 
 const send = (ui: Ui, name = 'Enviar pago') => ui.click(ui.page().getByRole('button', { name }));
+
+/** «Lo que estás pagando»: the summary beside the form. */
+const summaryOf = (ui: { page: () => BoundFunctions<typeof queries> }) =>
+  within(ui.page().getByRole('complementary', { name: 'Lo que estás pagando' }));
 
 describe('OwnPaymentComponent (H3, T2)', () => {
   afterEach(() => {
     TestBed.inject(MatDialog).closeAll();
     TestBed.inject(HttpTestingController).verify();
+  });
+
+  it('keeps the chosen month, typed amount and voucher when a signal invalidates an edited form', async () => {
+    const ui = await newContractPayment('/guest/payments/new?period=2026-11');
+    const file = voucherFile();
+    await ui.pick(ui.proof(1).getByLabelText('Archivo del voucher'), file);
+    await ui.type(ui.proof(1).getByLabelText('Monto de este voucher'), '300');
+    TestBed.inject(ChangeResourcesService).changed(['guest.home']);
+    await settle(ui.harness);
+    ui.http.expectNone(isStatus);
+    expect(ui.page().getByLabelText<HTMLSelectElement>('Mes').value).toBe('2026-11');
+    expect(ui.proof(1).getByLabelText<HTMLInputElement>('Monto de este voucher').value).toBe('300');
+    expect(ui.proof(1).getByText('voucher.pdf')).toBeTruthy();
+    expect(ui.page().getByText(/Conservamos lo que estás editando/)).toBeTruthy();
+    await ui.click(ui.page().getByRole('button', { name: 'Volver a cargar' }));
+    await ui.flush(await ui.expect1(isStatus), PERIODS);
+    expect(ui.proof(1).getByText('voucher.pdf')).toBeTruthy();
   });
 
   it('keeps a load error and prevents duplicate retries without replacing it by a skeleton', async () => {
@@ -234,7 +278,7 @@ describe('OwnPaymentComponent (H3, T2)', () => {
     it('offers only the months without any payment and links the rejected ones to their correction', async () => {
       const ui = await newContractPayment();
 
-      expect(ui.page().getByRole('heading', { level: 1 }).textContent).toContain('Subir pago');
+      expect(ui.page().getByRole('heading', { level: 1 }).textContent).toContain('Subir voucher');
       const options = [...ui.page().getByLabelText('Mes').querySelectorAll('option')].map(
         (option) => option.textContent.trim(),
       );
@@ -250,17 +294,12 @@ describe('OwnPaymentComponent (H3, T2)', () => {
     it('sends the chosen month with a voucher and cash, then goes home saying it is pending review', async () => {
       const ui = await newContractPayment('/guest/payments/new?period=2026-11');
       expect(ui.page().getByLabelText<HTMLSelectElement>('Mes').value).toBe('2026-11');
-      expect(
-        ui
-          .page()
-          .getByText(/Cuota S\/ 350.00/)
-          .textContent.trim(),
-      ).toBe('Cuota S/ 350.00 · Por pagar S/ 300.00');
+      expect(ui.page().getByText('Cuota S/ 350.00 · Por pagar S/ 300.00')).toBeTruthy();
 
       await ui.pick(ui.proof(1).getByLabelText('Archivo del voucher'), voucherFile());
-      const shortcuts = within(ui.proof(1).getByRole('group', { name: 'Medios frecuentes' }));
+      const shortcuts = within(ui.proof(1).getByRole('group', { name: 'Elegir un medio de pago' }));
       await ui.click(shortcuts.getByRole('button', { name: 'Yape' }));
-      await ui.type(ui.proof(1).getByLabelText('Monto (S/)'), '200');
+      await ui.type(ui.proof(1).getByLabelText('Monto de este voucher'), '200');
       await ui.click(ui.page().getByRole('button', { name: 'Agregar otro comprobante' }));
       await cash(ui, 2, '100');
       expect(ui.page().getByRole('status').textContent).toMatch(/Suma S\/ 300.00 · Completo/);
@@ -277,31 +316,26 @@ describe('OwnPaymentComponent (H3, T2)', () => {
       expect(sent.files).toEqual(['voucher.pdf']);
       await ui.flush(req, { id: 'pay_new', status: 'PENDING' }, 201);
 
-      expect(TestBed.inject(Router).url).toBe('/home');
-      expect(toastText()).toBe(SENT_TEXT);
+      expectSent(ui, 'Tu pago de noviembre', 'Estado de cuenta');
     });
 
     it('says what is left to pay after the credit and compares the sum with it (RN-38)', async () => {
       const ui = await newContractPayment('/guest/payments/new?period=2026-11');
 
-      expect(ui.page().getByRole('note', { name: 'Crédito a favor' }).textContent.trim()).toBe(
-        'Se descuentan S/ 50.00 de tu crédito a favor, que sobró de un pago anterior.',
-      );
+      expect(
+        summaryOf(ui).getByText(/Cuota S\/ 350\.00 − S\/ 50\.00 que tienes a favor\./),
+      ).toBeTruthy();
+      expect(summaryOf(ui).getByText('Por pagar')).toBeTruthy();
       await cash(ui, 1, '350');
       expect(ui.page().getByRole('status').textContent).toMatch(
         /Suma S\/ 350.00 · Sobran S\/ 50.00/,
       );
-      await ui.type(ui.proof(1).getByLabelText('Monto (S/)'), '300');
+      await ui.type(ui.proof(1).getByLabelText('Monto en efectivo'), '300');
       expect(ui.page().getByRole('status').textContent).toMatch(/Suma S\/ 300.00 · Completo/);
 
       await ui.choose(ui.page().getByLabelText('Mes'), '2026-10');
-      expect(
-        ui
-          .page()
-          .getByText(/Cuota S\/ 350.00/)
-          .textContent.trim(),
-      ).toBe('Cuota S/ 350.00 · Por pagar S/ 350.00');
-      expect(ui.page().queryByRole('note', { name: 'Crédito a favor' })).toBeNull();
+      expect(ui.page().getByText('Cuota S/ 350.00 · Por pagar S/ 350.00')).toBeTruthy();
+      expect(ui.page().queryByText(/que tienes a favor/)).toBeNull();
       expect(ui.page().getByRole('status').textContent).toMatch(
         /Suma S\/ 300.00 · Faltan S\/ 50.00/,
       );
@@ -317,9 +351,37 @@ describe('OwnPaymentComponent (H3, T2)', () => {
       expect(ui.page().getByLabelText('Mes').getAttribute('aria-describedby')).toBe(
         'op-period-error op-period-help',
       );
-      expect(ui.proof(1).getByText('El monto debe ser mayor a 0')).toBeTruthy();
+      expect(ui.proof(1).getByText('Escribe el monto que pagaste, mayor que cero.')).toBeTruthy();
       expect(ui.proof(1).getByText('Sube el archivo del voucher')).toBeTruthy();
       ui.http.expectNone(isGuestUpload);
+    });
+
+    it('names each part of a proof with the words of the canvas «Voucher» (D-92)', async () => {
+      const ui = await newContractPayment('/guest/payments/new?period=2026-10');
+      const proof = ui.proof(1);
+
+      expect(proof.getByRole('group', { name: 'Tipo del comprobante 1' })).toBeTruthy();
+      expect(proof.queryByText('Tipo de comprobante')).toBeNull();
+      expect(
+        proof.getByText(
+          'JPG, PNG o PDF, hasta 5 MB. Que se lean el monto, la fecha y el número de operación.',
+        ),
+      ).toBeTruthy();
+      expect(proof.getByText('Arrastra aquí la foto o el PDF del voucher')).toBeTruthy();
+      expect(proof.getByText('Toma una foto del voucher o elige el archivo')).toBeTruthy();
+      expect(proof.getByLabelText('Medio de pago (opcional)').getAttribute('placeholder')).toBe(
+        'Por ejemplo, Yape',
+      );
+      expect(proof.getByLabelText('Monto de este voucher')).toBeTruthy();
+
+      await ui.click(proof.getByRole('button', { name: 'Efectivo, sin voucher' }));
+      expect(
+        proof.getByText(
+          'Registra el efectivo que entregaste. La administración lo confirma con lo que recibió.',
+        ),
+      ).toBeTruthy();
+      expect(proof.getByLabelText('Monto en efectivo')).toBeTruthy();
+      expect(proof.queryByLabelText('Medio de pago (opcional)')).toBeNull();
     });
 
     it('rejects a file that is not JPG, PNG or PDF of up to 5 MB before sending it', async () => {
@@ -336,7 +398,7 @@ describe('OwnPaymentComponent (H3, T2)', () => {
       const big = new File(['x'], 'grande.pdf', { type: 'application/pdf' });
       Object.defineProperty(big, 'size', { value: 5 * 1024 * 1024 + 1 });
       await ui.pick(ui.proof(1).getByLabelText('Archivo del voucher'), big);
-      await ui.type(ui.proof(1).getByLabelText('Monto (S/)'), '350');
+      await ui.type(ui.proof(1).getByLabelText('Monto de este voucher'), '350');
       await send(ui);
 
       expect(
@@ -363,11 +425,21 @@ describe('OwnPaymentComponent (H3, T2)', () => {
     });
 
     it.each([
-      ['VOUCHER_NO_ACTIVE_CONTRACT', 403, 'No tienes un contrato vigente'],
-      ['GUEST_NOT_ACTIVE', 409, 'Tu cuenta no está activa'],
+      [
+        'VOUCHER_NO_ACTIVE_CONTRACT',
+        403,
+        'No tienes un contrato vigente',
+        'No tienes un contrato vigente activo. Si debes un mes, la administración puede registrar tu pago.',
+      ],
+      [
+        'GUEST_NOT_ACTIVE',
+        409,
+        'Tu cuenta no está activa',
+        'No puedes enviar pagos mientras tu cuenta no esté activa. Consulta con la administración.',
+      ],
     ])(
-      'shows %s in a dialog with the BFF text and stays on the page',
-      async (code, status, title) => {
+      'shows %s in a dialog with the text of the canvas and leads back to the account',
+      async (code, status, title, text) => {
         const ui = await newContractPayment('/guest/payments/new?period=2026-10');
         await cash(ui, 1, '350');
         await send(ui);
@@ -378,15 +450,15 @@ describe('OwnPaymentComponent (H3, T2)', () => {
         );
 
         expect(ui.dialog().getByRole('heading', { name: title })).toBeTruthy();
-        expect(ui.dialog().getByText(`Texto del BFF ${code}`)).toBeTruthy();
-        await ui.click(ui.dialog().getByRole('button', { name: 'Entendido' }));
+        expect(ui.dialog().getByText(text)).toBeTruthy();
+        await ui.click(ui.dialog().getByRole('button', { name: 'Ver Estado de cuenta' }));
 
         ui.http.expectNone(isStatus);
-        expect(TestBed.inject(Router).url).toBe('/guest/payments/new?period=2026-10');
+        expect(TestBed.inject(Router).url).toBe('/home');
       },
     );
 
-    it('shows that the month already has a payment and loads the months again', async () => {
+    it('shows that the month already has a payment and leads back to the account', async () => {
       const ui = await newContractPayment('/guest/payments/new?period=2026-10');
       await cash(ui, 1, '350');
       await send(ui);
@@ -396,19 +468,23 @@ describe('OwnPaymentComponent (H3, T2)', () => {
         409,
       );
 
+      expect(ui.dialog().getByRole('heading', { name: 'Ya enviaste un pago' })).toBeTruthy();
       expect(
-        ui.dialog().getByRole('heading', { name: 'Este período ya tiene un pago' }),
+        ui
+          .dialog()
+          .getByText(
+            'Ya enviaste un pago para este período y la administración lo está revisando. Te avisaremos en tu estado de cuenta.',
+          ),
       ).toBeTruthy();
-      expect(ui.dialog().getByText('Ya enviaste un pago para este período.')).toBeTruthy();
-      await ui.click(ui.dialog().getByRole('button', { name: 'Entendido' }));
+      await ui.click(ui.dialog().getByRole('button', { name: 'Ver Estado de cuenta' }));
 
-      await ui.flush(await ui.expect1(isStatus), PERIODS);
+      expect(TestBed.inject(Router).url).toBe('/home');
     });
 
     it('shows an error of a proof under that proof, with the BFF text', async () => {
       const ui = await newContractPayment('/guest/payments/new?period=2026-10');
       await ui.pick(ui.proof(1).getByLabelText('Archivo del voucher'), voucherFile());
-      await ui.type(ui.proof(1).getByLabelText('Monto (S/)'), '300');
+      await ui.type(ui.proof(1).getByLabelText('Monto de este voucher'), '300');
       await ui.click(ui.page().getByRole('button', { name: 'Agregar otro comprobante' }));
       await cash(ui, 2, '50');
       await send(ui);
@@ -464,12 +540,18 @@ describe('OwnPaymentComponent (H3, T2)', () => {
       const ui = await setup('/guest/payments/pay%2F7');
       await ui.flush(await ui.expect1(isGet('guest', 'pay%2F7')), payment());
 
-      expect(ui.page().getByRole('heading', { level: 1 }).textContent).toContain(
-        'Corregir pago de Septiembre 2026',
+      expect(ui.page().getByRole('heading', { level: 1 }).textContent).toContain('Corregir pago');
+      expect(summaryOf(ui).getByText('Septiembre 2026')).toBeTruthy();
+      expect(ui.page().getByText('Tu pago de septiembre no se aprobó.')).toBeTruthy();
+      expect(ui.page().getByText(/Motivo: El monto no coincide/)).toBeTruthy();
+      expect(
+        ui
+          .page()
+          .getByText(/Agrega otro comprobante por la diferencia o corrige el que enviaste\./),
+      ).toBeTruthy();
+      expect(ui.proof(1).getByLabelText<HTMLInputElement>('Monto de este voucher').value).toBe(
+        '300',
       );
-      expect(ui.page().getByText('Tu pago no se aprobó')).toBeTruthy();
-      expect(ui.page().getByText('El monto no coincide')).toBeTruthy();
-      expect(ui.proof(1).getByLabelText<HTMLInputElement>('Monto (S/)').value).toBe('300');
       expect(ui.proof(1).getByLabelText<HTMLInputElement>('Medio de pago (opcional)').value).toBe(
         'Yape',
       );
@@ -488,8 +570,9 @@ describe('OwnPaymentComponent (H3, T2)', () => {
       ]);
       await ui.flush(req, { id: 'pay/7', status: 'PENDING' });
 
-      expect(TestBed.inject(Router).url).toBe('/home');
-      expect(toastText()).toBe(SENT_TEXT);
+      expectSent(ui, 'Tu pago de septiembre', 'Estado de cuenta');
+      // The correction is over: its rejection notice goes with the form.
+      expect(ui.page().queryByText('Tu pago de septiembre no se aprobó.')).toBeNull();
     });
 
     it('compares the corrected sum with what is left to pay after the credit (RN-38)', async () => {
@@ -499,10 +582,11 @@ describe('OwnPaymentComponent (H3, T2)', () => {
         payment({ creditApplied: 50, amountDue: 300 }),
       );
 
-      expect(ui.page().getByText('Por pagar S/ 300.00')).toBeTruthy();
-      expect(ui.page().getByRole('note', { name: 'Crédito a favor' }).textContent.trim()).toBe(
-        'Se descuentan S/ 50.00 de tu crédito a favor, que sobró de un pago anterior.',
-      );
+      expect(summaryOf(ui).getByText('Por pagar')).toBeTruthy();
+      expect(summaryOf(ui).getByText('S/ 300.00')).toBeTruthy();
+      expect(
+        summaryOf(ui).getByText(/Cuota S\/ 350\.00 − S\/ 50\.00 que tienes a favor\./),
+      ).toBeTruthy();
       expect(ui.page().getByRole('status').textContent).toMatch(/Suma S\/ 300.00 · Completo/);
     });
 
@@ -510,8 +594,9 @@ describe('OwnPaymentComponent (H3, T2)', () => {
       const ui = await setup('/guest/payments/pay%2F7');
       await ui.flush(await ui.expect1(isGet('guest', 'pay%2F7')), payment());
 
-      expect(ui.page().getByText('Por pagar S/ 350.00')).toBeTruthy();
-      expect(ui.page().queryByRole('note', { name: 'Crédito a favor' })).toBeNull();
+      expect(summaryOf(ui).getByText('Por pagar')).toBeTruthy();
+      expect(summaryOf(ui).getByText('S/ 350.00')).toBeTruthy();
+      expect(ui.page().queryByText(/que tienes a favor/)).toBeNull();
       expect(ui.page().getByRole('status').textContent).toMatch(/Faltan S\/ 50.00/);
     });
 
@@ -520,7 +605,7 @@ describe('OwnPaymentComponent (H3, T2)', () => {
       await ui.flush(await ui.expect1(isGet('guest', 'pay%2F7')), payment());
 
       await ui.pick(ui.proof(1).getByLabelText('Archivo del voucher'), voucherFile());
-      await ui.type(ui.proof(1).getByLabelText('Monto (S/)'), '350');
+      await ui.type(ui.proof(1).getByLabelText('Monto de este voucher'), '350');
       await send(ui, 'Enviar de nuevo');
 
       const req = await ui.expect1(isPut('guest', 'pay%2F7'));
@@ -554,7 +639,7 @@ describe('OwnPaymentComponent (H3, T2)', () => {
       ui.http.expectNone(isPut('guest', 'pay%2F7'));
     });
 
-    it('shows «Tu pago ya cambió» when it can no longer be corrected and opens it read-only', async () => {
+    it('shows «Tu pago ya cambió» when it can no longer be corrected and leads back to the account', async () => {
       const ui = await setup('/guest/payments/pay%2F7');
       await ui.flush(await ui.expect1(isGet('guest', 'pay%2F7')), payment());
       await send(ui, 'Enviar de nuevo');
@@ -565,19 +650,16 @@ describe('OwnPaymentComponent (H3, T2)', () => {
       );
 
       expect(ui.dialog().getByRole('heading', { name: 'Tu pago ya cambió' })).toBeTruthy();
-      expect(ui.dialog().getByText('Este pago ya no se puede corregir.')).toBeTruthy();
-      await ui.click(ui.dialog().getByRole('button', { name: 'Entendido' }));
+      expect(
+        ui
+          .dialog()
+          .getByText(
+            'Este pago ya no se puede corregir: está en revisión o ya se aprobó. La administración lo completó mientras lo editabas; mira cómo quedó en tu estado de cuenta.',
+          ),
+      ).toBeTruthy();
+      await ui.click(ui.dialog().getByRole('button', { name: 'Ver Estado de cuenta' }));
 
-      await ui.flush(
-        await ui.expect1(isGet('guest', 'pay%2F7')),
-        payment({ status: 'APPROVED', rejectionReason: null }),
-      );
-      expect(ui.page().getByRole('heading', { level: 1 }).textContent).toContain('Tu pago');
-      expect(ui.page().getByText('Aprobado')).toBeTruthy();
-      expect(ui.page().queryByRole('button', { name: 'Enviar de nuevo' })).toBeNull();
-      // An approved payment owes nothing: what it covered is not shown as «Por pagar».
-      expect(ui.page().queryByText(/Por pagar/)).toBeNull();
-      expect(ui.page().getByText('A cubrir con este pago S/ 350.00')).toBeTruthy();
+      expect(TestBed.inject(Router).url).toBe('/home');
     });
 
     it('opens a pending payment read-only, without a form', async () => {
@@ -587,12 +669,28 @@ describe('OwnPaymentComponent (H3, T2)', () => {
         payment({ status: 'PENDING', rejectionReason: null }),
       );
 
+      expect(ui.page().getByRole('heading', { name: 'Lo que enviaste' })).toBeTruthy();
       expect(ui.page().getByText('Pendiente de revisión')).toBeTruthy();
-      expect(ui.page().getByText(/Voucher · yape\.png · Yape · S\/ 300\.00/)).toBeTruthy();
+      expect(
+        ui
+          .page()
+          .getByText(
+            /Enviaste este pago el .* y la administración lo está revisando\. No puedes enviar otro mientras tanto; si no se aprueba, te diremos por qué y podrás corregirlo aquí\./,
+          ),
+      ).toBeTruthy();
+      expect(ui.page().getByText('Comprobante 1 · Voucher')).toBeTruthy();
+      expect(ui.page().getByText('yape.png · Yape')).toBeTruthy();
+      expect(ui.page().getByText('Suma')).toBeTruthy();
       expect(ui.page().queryByRole('group', { name: 'Comprobante 1' })).toBeNull();
       // A pending payment was already sent: nothing is asked to pay while it is reviewed.
       expect(ui.page().queryByText(/Por pagar/)).toBeNull();
-      expect(ui.page().getByText('A cubrir con este pago S/ 350.00')).toBeTruthy();
+      expect(summaryOf(ui).getByText('S/ 350.00')).toBeTruthy();
+      expect(
+        ui
+          .page()
+          .getAllByRole('link', { name: 'Volver a Estado de cuenta' })
+          .map((link) => link.getAttribute('href')),
+      ).toEqual(['/home', '/home']);
     });
 
     it('shows what an approved payment covered and the credit used, never «Por pagar»', async () => {
@@ -603,11 +701,13 @@ describe('OwnPaymentComponent (H3, T2)', () => {
       );
 
       expect(ui.page().getByText('Aprobado')).toBeTruthy();
+      expect(ui.page().getByText('La administración aprobó este pago.')).toBeTruthy();
       expect(ui.page().queryByText(/Por pagar/)).toBeNull();
-      expect(ui.page().getByText('A cubrir con este pago S/ 300.00')).toBeTruthy();
-      expect(ui.page().getByRole('note', { name: 'Crédito a favor' }).textContent.trim()).toBe(
-        'Se descuentan S/ 50.00 de tu crédito a favor, que sobró de un pago anterior.',
-      );
+      expect(summaryOf(ui).getByText('Cuota')).toBeTruthy();
+      expect(summaryOf(ui).getByText('S/ 350.00')).toBeTruthy();
+      expect(
+        summaryOf(ui).getByText(/Cuota S\/ 350\.00 − S\/ 50\.00 que tienes a favor\./),
+      ).toBeTruthy();
     });
 
     it('says it found no payment when the id is not the guest’s', async () => {
@@ -630,13 +730,13 @@ describe('OwnPaymentComponent (H3, T2)', () => {
       const ui = await setup('/temporary-guest/payment');
       await ui.flush(await ui.expect1(isStay), stay());
 
-      expect(ui.page().getByRole('heading', { level: 1 }).textContent).toContain(
-        'Subir pago de la estadía',
-      );
-      expect(ui.page().getByText('Monto acordado S/ 400.00')).toBeTruthy();
+      expect(ui.page().getByRole('heading', { level: 1 }).textContent).toContain('Subir voucher');
+      expect(summaryOf(ui).getByText('Monto acordado')).toBeTruthy();
+      expect(summaryOf(ui).getByText('S/ 400.00')).toBeTruthy();
+      expect(summaryOf(ui).getByText('Vence')).toBeTruthy();
       expect(ui.page().queryByLabelText('Mes')).toBeNull();
       await ui.pick(ui.proof(1).getByLabelText('Archivo del voucher'), voucherFile());
-      await ui.type(ui.proof(1).getByLabelText('Monto (S/)'), '400');
+      await ui.type(ui.proof(1).getByLabelText('Monto de este voucher'), '400');
       await send(ui);
 
       const req = await ui.expect1(isStayUpload);
@@ -645,11 +745,10 @@ describe('OwnPaymentComponent (H3, T2)', () => {
       expect(sent.proofs).toEqual([{ kind: 'VOUCHER', amount: 400, fileIndex: 0 }]);
       await ui.flush(req, { id: 'pay_new', status: 'PENDING' }, 201);
 
-      expect(TestBed.inject(Router).url).toBe('/home');
-      expect(toastText()).toBe(SENT_TEXT);
+      expectSent(ui, 'Tu pago de la estadía', 'Estado de pago');
     });
 
-    it('shows «Ya subiste un voucher para esta estadía» with the BFF text and loads the stay again', async () => {
+    it('shows «Ya enviaste un pago» for the stay and leads back to the payment state', async () => {
       const ui = await setup('/temporary-guest/payment');
       await ui.flush(await ui.expect1(isStay), stay());
       await cash(ui, 1, '400');
@@ -660,20 +759,17 @@ describe('OwnPaymentComponent (H3, T2)', () => {
         409,
       );
 
+      expect(ui.dialog().getByRole('heading', { name: 'Ya enviaste un pago' })).toBeTruthy();
       expect(
-        ui.dialog().getByRole('heading', { name: 'Ya subiste un voucher para esta estadía' }),
+        ui
+          .dialog()
+          .getByText(
+            'Ya enviaste un pago para esta estadía y la administración lo está revisando. Te avisaremos en tu estado de pago.',
+          ),
       ).toBeTruthy();
-      expect(ui.dialog().getByText('Ya enviaste un pago para esta estadía.')).toBeTruthy();
-      await ui.click(ui.dialog().getByRole('button', { name: 'Entendido' }));
+      await ui.click(ui.dialog().getByRole('button', { name: 'Ver Estado de pago' }));
 
-      await ui.flush(
-        await ui.expect1(isStay),
-        stay({ status: 'UNDER_REVIEW', paymentId: 'pay_t' }),
-      );
-      expect(ui.page().queryByRole('button', { name: 'Enviar pago' })).toBeNull();
-      expect(ui.page().getByRole('link', { name: 'Ver pago' }).getAttribute('href')).toBe(
-        '/temporary-guest/payment/pay_t',
-      );
+      expect(TestBed.inject(Router).url).toBe('/home');
     });
 
     it('shows a stay without a stay in force in a dialog', async () => {
@@ -683,14 +779,18 @@ describe('OwnPaymentComponent (H3, T2)', () => {
       await send(ui);
       await ui.flush(
         await ui.expect1(isStayUpload),
-        error('VOUCHER_NO_ACTIVE_STAY', 'No tienes una estadía vigente ni próxima.'),
+        error('VOUCHER_NO_ACTIVE_STAY', 'texto del servidor'),
         403,
       );
 
       expect(
         ui.dialog().getByRole('heading', { name: 'No tienes una estadía vigente' }),
       ).toBeTruthy();
-      expect(ui.dialog().getByText('No tienes una estadía vigente ni próxima.')).toBeTruthy();
+      expect(
+        ui
+          .dialog()
+          .getByText('No tienes una estadía vigente ni próxima; consulta con la administración.'),
+      ).toBeTruthy();
     });
 
     it('sends a stay whose payment was rejected to its correction instead of a new payment', async () => {
@@ -732,16 +832,15 @@ describe('OwnPaymentComponent (H3, T2)', () => {
         }),
       );
 
-      expect(ui.page().getByRole('heading', { level: 1 }).textContent).toContain(
-        'Corregir pago de 20 – 31 oct',
-      );
-      await ui.type(ui.proof(1).getByLabelText('Monto (S/)'), '400');
+      expect(ui.page().getByRole('heading', { level: 1 }).textContent).toContain('Corregir pago');
+      expect(summaryOf(ui).getByText('20 – 31 oct')).toBeTruthy();
+      await ui.type(ui.proof(1).getByLabelText('Monto en efectivo'), '400');
       await send(ui, 'Enviar de nuevo');
 
       const req = await ui.expect1(isPut('temporary-guest', 'pay_r'));
       expect((await bodyOf(req)).proofs).toEqual([{ id: 'proof-c', kind: 'CASH', amount: 400 }]);
       await ui.flush(req, { id: 'pay_r', status: 'PENDING' });
-      expect(TestBed.inject(Router).url).toBe('/home');
+      expectSent(ui, 'Tu pago de la estadía', 'Estado de pago');
     });
 
     it('shows the BFF text when the guest has no stay yet', async () => {

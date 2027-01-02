@@ -6,6 +6,8 @@ import {
   findDemoUser,
   findDemoUserByDocument,
 } from '../data/demo-users';
+import type { DemoUser } from '../data/demo-users';
+import type { GuestRecord } from '../data/mock-db';
 import { failure, invalid, noContent, ok, raise } from '../mock-reply';
 import type { MockContext, MockRoute } from '../mock-types';
 
@@ -23,12 +25,41 @@ function text(fields: Record<string, unknown>, name: string): string {
   return typeof value === 'string' && value.trim() !== '' ? value : invalid(name);
 }
 
+/**
+ * The session of a guest whose onboarding is open follows what it has done (RN-33): the step it goes
+ * to next, and Active once it has accepted the consent.
+ */
+function onboardingSession(user: DemoUser, guest: GuestRecord): SessionInfo | null {
+  const { session } = user;
+  if (session.role !== 'GUEST' || session.guestStatus !== 'ONBOARDING') return null;
+  if (guest.status === 'ACTIVE') {
+    return {
+      role: 'GUEST',
+      guestType: session.guestType,
+      name: guest.name ?? session.name,
+      mustChangePassword: false,
+      guestStatus: 'ACTIVE',
+    };
+  }
+  const progress = guest.onboardingProgress;
+  const nextOnboardingStep =
+    progress === 'DOCUMENTS_DONE'
+      ? 'CONSENT'
+      : progress === 'PERSONAL_DATA_SAVED'
+        ? 'DOCUMENTS'
+        : 'PERSONAL_DATA';
+  return { ...session, name: guest.name ?? session.name, nextOnboardingStep };
+}
+
 /** The session of the demo account, with the password change already done when it was. */
 function sessionOf(ctx: MockContext): SessionInfo | null {
   const user = ctx.user();
   if (user === null) {
     return null;
   }
+  const guest = user.guestId === null ? undefined : ctx.db.guest(user.guestId);
+  const onboarding = guest === undefined ? null : onboardingSession(user, guest);
+  if (onboarding !== null) return onboarding;
   return ctx.passwordChanged() ? { ...user.session, mustChangePassword: false } : user.session;
 }
 
@@ -41,12 +72,13 @@ function checkNewPassword(newPassword: string): void {
 /** The name an administrator writes when activating the account (A0.5), checked like the BFF does. */
 function checkAdminName(name: unknown): void {
   const trimmed = typeof name === 'string' ? name.trim() : '';
-  if (trimmed === '' || trimmed.length > MAX_NAME_LENGTH) {
+  // Same pattern as the contract (v0.23.0): no control characters, one that is not whitespace.
+  if (trimmed === '' || trimmed.length > MAX_NAME_LENGTH || /\p{Cc}/u.test(trimmed)) {
     raise(400, 'VALIDATION_ERROR', 'Escribe tu nombre completo', 'name');
   }
 }
 
-/** Sign-in with the demo accounts (any other document or password is rejected), /me, logout. */
+/** Sign-in with the demo accounts (any other document or password is rejected), /me, refresh, logout. */
 export const AUTH_ROUTES: readonly MockRoute[] = [
   {
     key: 'POST /bff/auth/login',
@@ -81,6 +113,14 @@ export const AUTH_ROUTES: readonly MockRoute[] = [
         ? failure(401, 'AUTH_NO_SESSION', 'No hay una sesión activa.')
         : ok(session);
     },
+  },
+  {
+    // TAR-228: 204 renews the session (new cookies); 401 when there is none to renew.
+    key: 'POST /bff/auth/refresh',
+    handler: (_req, ctx) =>
+      ctx.renewSession()
+        ? noContent()
+        : failure(401, 'AUTH_NO_SESSION', 'No hay una sesión activa.'),
   },
   {
     key: 'POST /bff/auth/logout',

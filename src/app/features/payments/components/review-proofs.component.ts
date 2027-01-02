@@ -23,6 +23,8 @@ export class ReviewProofsComponent {
   readonly busy = input(false);
   /** «Agregar comprobante» was pressed. */
   readonly add = output();
+  /** The image of a voucher did not load (blocked, expired link): its URL. */
+  readonly unloadable = output<string>();
 
   /** The picked proof; the first one again when the list changes (another payment, a proof added). */
   protected readonly selectedId = linkedSignal(() => this.entries()[0]?.id ?? null);

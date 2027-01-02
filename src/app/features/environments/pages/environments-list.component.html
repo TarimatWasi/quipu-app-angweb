@@ -1,0 +1,145 @@
+<app-page-header heading="Ambientes" />
+
+@if (phase() !== 'error') {
+  @if (panel(); as free) {
+    <app-now-panel
+      class="now"
+      headingId="environments-now-title"
+      [figure]="free.figure"
+      [label]="free.label"
+      [text]="free.text"
+    >
+      @if (free.figure > 0) {
+        <a class="quipu-button quipu-button--primary" routerLink="/admin/contracts/new"
+          >Cargar contrato</a
+        >
+      }
+    </app-now-panel>
+  } @else if (phase() === 'loading') {
+    <app-skeleton class="now" subject="los ambientes" [announceSlow]="false"
+      ><ng-template appSkeletonContent
+        ><app-now-panel headingId="now-loading" [loading]="true" /></ng-template
+    ></app-skeleton>
+  }
+}
+
+@switch (phase()) {
+  @case ('loading') {
+    <section class="all" aria-labelledby="environments-loading-title">
+      <div class="quipu-list-head">
+        <h2 id="environments-loading-title">Todos los ambientes</h2>
+        <a class="quipu-button quipu-button--secondary" routerLink="/admin/environments/new"
+          >Nuevo ambiente</a
+        >
+      </div>
+      <ng-template #filtersSkeleton>
+        <app-list-filters-skeleton
+          [views]="['Activos', 'Inactivos']"
+          [fields]="view() === 'ACTIVE' ? ['Tipo', 'Ocupación'] : ['Tipo']"
+        />
+      </ng-template>
+      <app-environments-table
+        [loading]="true"
+        [rows]="[]"
+        [sort]="sort()"
+        [skeletonBefore]="filtersSkeleton"
+      />
+    </section>
+  }
+  @case ('error') {
+    <app-load-error
+      class="state"
+      [message]="loadErrorText"
+      [retrying]="retrying()"
+      (retry)="retry()"
+    />
+  }
+  @case ('ready') {
+    <section class="all" aria-labelledby="all-environments-title">
+      <div class="quipu-list-head">
+        <h2 id="all-environments-title">Todos los ambientes</h2>
+        <a class="quipu-button quipu-button--secondary" routerLink="/admin/environments/new">
+          Nuevo ambiente
+        </a>
+      </div>
+
+      <div
+        class="quipu-segmented quipu-segmented--fill views"
+        role="group"
+        aria-label="Estado del ambiente"
+      >
+        @for (option of views; track option) {
+          <button
+            type="button"
+            [attr.aria-pressed]="option === view()"
+            (click)="chooseView(option)"
+          >
+            {{ option === 'ACTIVE' ? 'Activos' : 'Inactivos' }}
+          </button>
+        }
+      </div>
+
+      <app-list-filters
+        idPrefix="environments"
+        [placeholder]="searchHint()"
+        [search]="filters().search"
+        [count]="count()"
+        [filtered]="filtered()"
+        [phoneSorts]="phoneSorts"
+        [sortKey]="sort().key"
+        (searchChange)="searchFor($event)"
+        (clear)="clearFilters()"
+        (phoneSort)="sortOnPhone($event)"
+      >
+        <app-form-field fieldId="environments-type" label="Tipo">
+          <select
+            appFieldControl
+            class="quipu-input quipu-input--filter"
+            [formField]="filterForm.type"
+          >
+            <option value="ALL">Todos</option>
+            <option value="ROOM">Habitación</option>
+            <option value="CABIN">Cabaña</option>
+          </select>
+        </app-form-field>
+        @if (view() === 'ACTIVE') {
+          <app-form-field fieldId="environments-occupancy" label="Ocupación">
+            <select
+              appFieldControl
+              class="quipu-input quipu-input--filter"
+              [formField]="filterForm.occupancy"
+            >
+              <option value="ALL">Todas</option>
+              <option value="FREE">Libre</option>
+              <option value="BUSY">Ocupado</option>
+            </select>
+          </app-form-field>
+        }
+      </app-list-filters>
+
+      <app-list-results
+        [shown]="rows().length"
+        [loaded]="loadedCount()"
+        [filtered]="filtered()"
+        [noMatchHeading]="noMatchHeading"
+        [empty]="empty()"
+        [errorText]="loadErrorText"
+        [listFailed]="listFailed()"
+        [moreFailed]="moreFailed()"
+        [retrying]="retrying()"
+        [hasMore]="nextCursor() !== null"
+        [loadingMore]="loadingMore()"
+        (retry)="retry()"
+        (clearFilters)="clearFilters()"
+        (more)="more()"
+      >
+        <app-environments-table
+          [rows]="rows()"
+          [sort]="sort()"
+          (sortBy)="sortBy($event)"
+          (changeState)="changeState($event)"
+        />
+      </app-list-results>
+    </section>
+  }
+}

@@ -13,11 +13,33 @@ import {
   output,
   TemplateRef,
 } from '@angular/core';
+import { ColumnWidthDirective } from './column-width.directive';
 import { DataCardDirective } from './data-card.directive';
 import { DataCellDirective } from './data-cell.directive';
+import { DataDetailDirective } from './data-detail.directive';
 import { DataFooterDirective } from './data-footer.directive';
 import { ariaSort } from './list-sort';
 import type { ListSort } from './list-sort';
+
+/**
+ * The width of the column with the buttons of a row (TAR-329): the widest actions are two links
+ * («Editar» and «Desactivar») or a button of a row («Registrar pago»), and each cell has 20 px of
+ * padding on both sides. A narrower column cut the text off.
+ */
+export const ACTION_WIDTH = '14rem';
+
+/** The width of each column of the table (`<col>`), the same with skeleton rows or with data. */
+export function columnWidths(columns: readonly DataColumn[]): string[] {
+  const fixed = columns.map((c) => c.width ?? (c.align === 'action' ? ACTION_WIDTH : null));
+  const parts = columns.map((c, i) => (fixed[i] === null ? (c.grow ?? (c.rowHeader ? 2 : 1)) : 0));
+  const total = parts.reduce((sum, part) => sum + part, 0);
+  const lengths = fixed.filter((width): width is string => width !== null);
+  const rest = lengths.length > 0 ? `(100% - (${lengths.join(' + ')}))` : '100%';
+  return columns.map((_, i) => {
+    const width = fixed[i];
+    return width ?? `calc(${rest} * ${String(parts[i])} / ${String(total)})`;
+  });
+}
 
 /** One column of `app-data-table`. */
 export interface DataColumn<K extends string = string> {
@@ -32,6 +54,17 @@ export interface DataColumn<K extends string = string> {
   readonly rowHeader?: boolean;
   /** Figures go to the right; `action` to the right and on one line. */
   readonly align?: 'start' | 'end' | 'action';
+  /**
+   * A fixed width (`9rem`, `80px`) for a column that does not depend on the data. The action
+   * column has one by default (`ACTION_WIDTH`).
+   */
+  readonly width?: string;
+  /**
+   * How much of the rest of the width the column takes, in parts (TAR-319): 2 for the one that
+   * names the row, 1 for the others. A column that carries long text (an email, who occupies an
+   * environment) asks for more.
+   */
+  readonly grow?: number;
 }
 
 /**
@@ -42,7 +75,13 @@ export interface DataColumn<K extends string = string> {
  */
 @Component({
   selector: 'app-data-table',
-  imports: [NgTemplateOutlet, SkeletonComponent, SkeletonContentDirective, SkeletonBlockComponent],
+  imports: [
+    ColumnWidthDirective,
+    NgTemplateOutlet,
+    SkeletonComponent,
+    SkeletonContentDirective,
+    SkeletonBlockComponent,
+  ],
   templateUrl: './data-table.component.html',
   styleUrl: './data-table.component.scss',
 })
@@ -68,22 +107,27 @@ export class DataTableComponent<T, K extends string = string> {
   readonly sort = input<ListSort<K> | null>(null);
   /** A sortable header was pressed; the screen orders the rows. */
   readonly sortBy = output<K>();
+  /** The ids of the rows that show their detail under them (P-24); needs `appDataDetail`. */
+  readonly openRows = input<readonly string[]>([]);
 
   protected readonly skeletonCard = contentChild(DataSkeletonCardDirective);
   private readonly skeletonCells = contentChildren(DataSkeletonCellDirective);
   private readonly cells = contentChildren(DataCellDirective);
   private readonly cardTemplate = contentChild(DataCardDirective);
   private readonly footerTemplate = contentChild(DataFooterDirective);
+  private readonly detailTemplate = contentChild(DataDetailDirective);
 
   protected readonly card = computed(() => this.cardTemplate()?.template ?? null);
   protected readonly footer = computed(() => this.footerTemplate()?.template ?? null);
+  protected readonly detail = computed(() => this.detailTemplate()?.template ?? null);
   protected readonly headers = computed(() => {
     const sort = this.sort();
     const templates = new Map(this.cells().map((cell) => [cell.appDataCell(), cell.template]));
     const skeletons = new Map(
       this.skeletonCells().map((cell) => [cell.appDataSkeletonCell(), cell.template]),
     );
-    return this.columns().map((column) => {
+    const widths = columnWidths(this.columns());
+    return this.columns().map((column, index) => {
       const active = sort?.key === column.key;
       return {
         ...column,
@@ -92,6 +136,7 @@ export class DataTableComponent<T, K extends string = string> {
         down: active && sort.direction === 'desc',
         ariaSort: column.sortable ? ariaSort(sort, column.key) : null,
         template: templates.get(column.key) ?? null,
+        columnWidth: widths[index],
       };
     });
   });

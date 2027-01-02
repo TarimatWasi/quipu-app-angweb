@@ -46,3 +46,14 @@ __screenshots__/
 # System files
 .DS_Store
 Thumbs.db
+
+# Vínculo local de la CLI de Vercel (vercel link): ids del proyecto, no se versiona (TAR-351).
+.vercel/
+
+# Herramientas locales (no versionar)
+.playwright-mcp/
+
+
+# Cloudflare local state and secrets (TAR-390)
+.wrangler/
+.dev.vars*

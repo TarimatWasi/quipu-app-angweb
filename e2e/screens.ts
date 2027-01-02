@@ -93,7 +93,14 @@ export const SCREENS: readonly ScreenCapture[] = [
     accountMenu: true,
     open: 'Cambiar contraseña',
   },
-  { id: 'inicio-admin', path: '/home', role: 'admin', scenarios: ['normal'] },
+  // A1: «normal» is the month with something of everything; «empty» is the first use.
+  {
+    id: 'inicio-admin',
+    path: '/home',
+    role: 'admin',
+    scenarios: ['normal', 'empty', 'load-error'],
+  },
+  { id: 'inicio-admin', path: '/home', role: 'admin', scenarios: ['slow'], readiness: 'skeleton' },
   { id: 'h1-inicio-huesped', path: '/home', role: 'contract-guest', scenarios: ['normal'] },
   { id: 't1-inicio-temporal', path: '/home', role: 'temporary-guest', scenarios: ['normal'] },
   {
@@ -114,6 +121,122 @@ export const SCREENS: readonly ScreenCapture[] = [
     path: '/admin/payments?vista=rechazados',
     role: 'admin',
     scenarios: ['normal'],
+  },
+  // A2: «normal» has free, occupied and inactive environments; A2.2 shows the notice of an occupied one.
+  {
+    id: 'a2-ambientes',
+    path: '/admin/environments',
+    role: 'admin',
+    scenarios: ['normal', 'empty', 'load-error'],
+  },
+  {
+    id: 'a2-ambientes',
+    path: '/admin/environments',
+    role: 'admin',
+    scenarios: ['slow'],
+    readiness: 'skeleton',
+  },
+  {
+    id: 'a2-2-ocupado',
+    path: '/admin/environments',
+    role: 'admin',
+    scenarios: ['normal'],
+    open: 'Desactivar Habitación 201',
+  },
+  { id: 'a2-1-nuevo', path: '/admin/environments/new', role: 'admin', scenarios: ['normal'] },
+  {
+    id: 'a2-4-editar',
+    path: '/admin/environments/00000002-0000-4000-8000-000000000001/edit',
+    role: 'admin',
+    scenarios: ['normal'],
+  },
+  // A4: «normal» has the contracts of every state; A4.2 is the one of Luis, which owes months, and then
+  // one about to end, one with no end, an expired one, a finalized one with debt and one about to begin.
+  {
+    id: 'a4-contratos',
+    path: '/admin/contracts',
+    role: 'admin',
+    scenarios: ['normal', 'empty', 'load-error'],
+  },
+  {
+    id: 'a4-contratos',
+    path: '/admin/contracts',
+    role: 'admin',
+    scenarios: ['slow'],
+    readiness: 'skeleton',
+  },
+  { id: 'a4-1-cargar', path: '/admin/contracts/new', role: 'admin', scenarios: ['normal'] },
+  {
+    id: 'a4-2-detalle',
+    path: '/admin/contracts/00000003-0000-4000-8000-000000000001',
+    role: 'admin',
+    scenarios: ['normal', 'conflict'],
+  },
+  {
+    id: 'a4-2-detalle-por-vencer',
+    path: '/admin/contracts/00000003-0000-4000-8000-000000000006',
+    role: 'admin',
+    scenarios: ['normal'],
+  },
+  {
+    id: 'a4-2-detalle-sin-fin',
+    path: '/admin/contracts/00000003-0000-4000-8000-000000000005',
+    role: 'admin',
+    scenarios: ['normal'],
+  },
+  {
+    id: 'a4-2-detalle-vencido',
+    path: '/admin/contracts/00000003-0000-4000-8000-000000000007',
+    role: 'admin',
+    scenarios: ['normal'],
+  },
+  {
+    id: 'a4-2-detalle-finalizado-con-deuda',
+    path: '/admin/contracts/00000003-0000-4000-8000-000000000008',
+    role: 'admin',
+    scenarios: ['normal'],
+  },
+  {
+    id: 'a4-2-detalle-empieza-pronto',
+    path: '/admin/contracts/00000003-0000-4000-8000-000000000009',
+    role: 'admin',
+    scenarios: ['normal'],
+  },
+  {
+    id: 'a4-3-finalizar',
+    path: '/admin/contracts/00000003-0000-4000-8000-000000000001',
+    role: 'admin',
+    scenarios: ['normal'],
+    open: 'Finalizar contrato',
+  },
+  // A6: «normal» has two credits waiting for a refund, the expenses and fines of the month and one
+  // refund of the month before; the dialogs of A6.1 to A6.5 open over the page.
+  {
+    id: 'a6-finanzas',
+    path: '/admin/finance',
+    role: 'admin',
+    scenarios: ['normal', 'empty', 'load-error'],
+  },
+  {
+    id: 'a6-finanzas',
+    path: '/admin/finance',
+    role: 'admin',
+    scenarios: ['slow'],
+    readiness: 'skeleton',
+  },
+  {
+    id: 'a6-5-devolucion',
+    path: '/admin/finance',
+    role: 'admin',
+    scenarios: ['normal'],
+    open: 'Registrar devolución',
+  },
+  {
+    id: 'a6-1-egreso',
+    path: '/admin/finance',
+    role: 'admin',
+    scenarios: ['normal'],
+    open: 'Nuevo egreso',
   },
   { id: 'a5-1-pago-directo', path: '/admin/payments/new', role: 'admin', scenarios: ['normal'] },
   {
@@ -209,6 +332,74 @@ export const SCREENS: readonly ScreenCapture[] = [
     id: 'a3-2-sin-contrato',
     path: guestPage(GUEST_WITHOUT_CONTRACT),
     role: 'admin',
+    scenarios: ['normal'],
+  },
+  // A3.8: Luis has two documents and one replacement in its history; the guest without a contract has none.
+  {
+    id: 'a3-8-documentos',
+    path: guestPage(GUEST_LUIS_OWING) + '/documents',
+    role: 'admin',
+    scenarios: ['normal', 'load-error'],
+  },
+  {
+    id: 'a3-8-documentos',
+    path: guestPage(GUEST_LUIS_OWING) + '/documents',
+    role: 'admin',
+    scenarios: ['slow'],
+    readiness: 'skeleton',
+  },
+  {
+    id: 'a3-8-sin-documentos',
+    path: guestPage(GUEST_WITHOUT_CONTRACT) + '/documents',
+    role: 'admin',
+    scenarios: ['normal'],
+  },
+  {
+    id: 'a3-8-borrar',
+    path: guestPage(GUEST_LUIS_OWING) + '/documents',
+    role: 'admin',
+    scenarios: ['normal'],
+    open: 'Borrar documento-de-identidad.jpg',
+  },
+  {
+    id: 'a3-8-reemplazar',
+    path: guestPage(GUEST_LUIS_OWING) + '/documents',
+    role: 'admin',
+    scenarios: ['normal'],
+    open: 'Reemplazar documento-de-identidad.jpg',
+  },
+  // H2: the contract of Luis, the guest with a contract of the demo.
+  {
+    id: 'h2-mi-contrato',
+    path: '/guest/contract',
+    role: 'contract-guest',
+    scenarios: ['normal', 'load-error'],
+  },
+  {
+    id: 'h2-mi-contrato',
+    path: '/guest/contract',
+    role: 'contract-guest',
+    scenarios: ['slow'],
+    readiness: 'skeleton',
+  },
+  // H5 and T3: Luis has two documents and a contract; Ana, the temporary guest, one document and a stay.
+  {
+    id: 'h5-mis-datos',
+    path: '/guest/profile',
+    role: 'contract-guest',
+    scenarios: ['normal', 'load-error'],
+  },
+  {
+    id: 'h5-mis-datos',
+    path: '/guest/profile',
+    role: 'contract-guest',
+    scenarios: ['slow'],
+    readiness: 'skeleton',
+  },
+  {
+    id: 't3-mis-datos',
+    path: '/temporary-guest/profile',
+    role: 'temporary-guest',
     scenarios: ['normal'],
   },
   {

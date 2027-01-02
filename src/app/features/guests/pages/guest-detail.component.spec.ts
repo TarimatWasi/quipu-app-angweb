@@ -42,7 +42,11 @@ describe('GuestDetailComponent (A3.2 «Detalle del huésped»)', () => {
       ['Contacto de emergencia', 'Sin registrar'],
     ]);
     expect(
-      ui.page().getByText('Sus datos de contacto los cambia solo el huésped, desde Mis datos.'),
+      ui
+        .page()
+        .getByText(
+          'Sus datos de contacto los cambia el huésped desde Mis datos; el correo también puedes cambiarlo tú.',
+        ),
     ).toBeTruthy();
     expect(ui.facts('Contrato')).toEqual([
       ['Ambiente', 'Habitación 201'],
@@ -57,11 +61,13 @@ describe('GuestDetailComponent (A3.2 «Detalle del huésped»)', () => {
       .querySelector('app-status-badge');
     expect(contractBadge?.classList.contains('tone-paid')).toBe(true);
     expect(squash(contractBadge?.textContent)).toBe('Activo');
-    expect(ui.page().queryByRole('link', { name: 'Ver contrato' })).toBeNull();
+    expect(ui.page().getByRole('link', { name: 'Ver contrato' }).getAttribute('href')).toMatch(
+      /^\/admin\/contracts\/.+/,
+    );
     expect(ui.page().queryByRole('region', { name: 'Su registro' })).toBeNull();
     expect(ui.more()).toEqual([
       'Generar otro acceso si olvidó su contraseña',
-      'Cambiar correo de cuenta al que llega la recuperación de contraseña',
+      'Cambiar correo al que llega la recuperación de contraseña',
       'Ver documentos 2 documentos',
       'Desactivar huésped',
     ]);
@@ -134,7 +140,9 @@ describe('GuestDetailComponent (A3.2 «Detalle del huésped»)', () => {
     const ui = await setup({ detail: of(guestOf({ contract: undefined })), months: [] });
 
     expect(squash(ui.panel().querySelector('.figure')?.textContent)).toBe('Sin contrato');
-    expect(within(ui.panel()).queryByRole('link')).toBeNull();
+    expect(
+      within(ui.panel()).getByRole('link', { name: 'Cargar contrato' }).getAttribute('href'),
+    ).toMatch(/^\/admin\/contracts\/new\?guestId=.+/);
     expect(within(ui.panel()).queryByRole('button')).toBeNull();
     const empty = ui.page().getByRole('region', { name: 'Aún no tiene meses por cobrar.' });
     expect(squash(empty.textContent)).toContain('Aparecen cuando le cargues un contrato.');
@@ -210,12 +218,44 @@ describe('GuestDetailComponent (A3.2 «Detalle del huésped»)', () => {
           }),
         ),
       });
-      expect(squash(ui.panel().querySelector('.figure')?.textContent)).toBe('2 min');
+      expect(squash(ui.panel().querySelector('.figure')?.textContent)).toBe('02:00');
 
       vi.advanceTimersByTime(3 * 60_000);
-      await ui.harness.fixture.whenStable();
+      // A resource keeps the app unstable while it reads: tick instead of waiting for it.
+      TestBed.tick();
 
       expect(squash(ui.panel().querySelector('.figure')?.textContent)).toBe('Vencido');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('counts the access down every second while the page is open (TAR-330)', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+    try {
+      const ui = await setup({
+        detail: of(
+          guestOf({
+            status: 'PENDING_ACTIVATION',
+            onboardingProgress: 'NOT_STARTED',
+            contract: undefined,
+            version: 1,
+            accessExpiresAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+          }),
+        ),
+      });
+      const figure = () => squash(ui.panel().querySelector('.figure')?.textContent);
+      expect(figure()).toBe('05:00');
+
+      vi.advanceTimersByTime(1_000);
+      // A resource keeps the app unstable while it reads: tick instead of waiting for it.
+      TestBed.tick();
+      expect(figure()).toBe('04:59');
+
+      vi.advanceTimersByTime(59_000);
+      // A resource keeps the app unstable while it reads: tick instead of waiting for it.
+      TestBed.tick();
+      expect(figure()).toBe('04:00');
     } finally {
       vi.useRealTimers();
     }
@@ -229,7 +269,7 @@ describe('GuestDetailComponent (A3.2 «Detalle del huésped»)', () => {
           onboardingProgress: 'NOT_STARTED',
           name: null,
           phone: null,
-          contactEmail: null,
+          email: null,
           contract: undefined,
           documentCount: 0,
           version: 3,
@@ -240,7 +280,7 @@ describe('GuestDetailComponent (A3.2 «Detalle del huésped»)', () => {
 
     expect(ui.page().getByRole('heading', { level: 1, name: 'DNI 70412233' })).toBeTruthy();
     expect(ui.service.accountStatus).not.toHaveBeenCalled();
-    expect(squash(ui.panel().querySelector('.figure')?.textContent)).toMatch(/^1[78] min$/);
+    expect(squash(ui.panel().querySelector('.figure')?.textContent)).toMatch(/^1[78]:\d{2}$/);
     expect(within(ui.panel()).getByRole('button', { name: 'Generar otro acceso' })).toBeTruthy();
     const blocked = ui.page().getByRole('region', { name: 'Contrato y pagos' });
     expect(words(blocked)).toBe(
@@ -257,7 +297,7 @@ describe('GuestDetailComponent (A3.2 «Detalle del huésped»)', () => {
       ui.page().getByText('Su nombre y sus datos los completa el huésped al activar su acceso.'),
     ).toBeTruthy();
     expect(ui.more()).toEqual([
-      'Cambiar correo de cuenta al que llega la recuperación de contraseña',
+      'Cambiar correo al que llega la recuperación de contraseña',
       'Ver documentos no subió documentos',
       'Corregir documento solo hasta que active su acceso',
       'Desactivar huésped',

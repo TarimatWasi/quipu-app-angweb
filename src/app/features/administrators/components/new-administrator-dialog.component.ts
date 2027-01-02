@@ -1,5 +1,4 @@
 import { DialogSubmission } from '@shared/forms/dialog-submission';
-import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, ElementRef, inject, Injector, signal } from '@angular/core';
 import {
   email,
@@ -14,7 +13,7 @@ import {
 import { MAT_DIALOG_DATA, MatDialog, MatDialogRef } from '@angular/material/dialog';
 import { firstValueFrom, Observable } from 'rxjs';
 import { toBffError } from '@core/http/bff-error';
-import { firstError, focusFirstProblem } from '@shared/forms/form-feedback';
+import { firstError, focusFirstProblem, focusWhenInvalid } from '@shared/forms/form-feedback';
 import { DialogFrameComponent } from '@shared/ui/dialog-frame/dialog-frame.component';
 import { PageNoticeComponent } from '@shared/ui/page-notice/page-notice.component';
 import type {
@@ -126,9 +125,7 @@ export class NewAdministratorDialogComponent {
     {
       submission: {
         action: () => this.create(),
-        onInvalid: () => {
-          focusFirstProblem(this.host, this.injector, BOTTOM_ERROR_ID);
-        },
+        onInvalid: focusWhenInvalid(this.host, this.injector, BOTTOM_ERROR_ID),
       },
     },
   );
@@ -166,11 +163,7 @@ export class NewAdministratorDialogComponent {
         this.ref.close({ email: input.email, emailSent: created.emailSent });
         return undefined;
       } catch (error: unknown) {
-        if (error instanceof HttpErrorResponse && error.status === 401) {
-          // The session interceptor already forgot the session and goes to the login.
-          this.ref.close();
-          return undefined;
-        }
+        if (this.submission.sessionEnded(error)) return undefined;
         return this.failure(error);
       }
     });

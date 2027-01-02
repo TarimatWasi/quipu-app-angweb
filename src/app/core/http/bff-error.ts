@@ -22,6 +22,11 @@ export interface AccountLock {
 const KNOWN_TEXTS = new Map<string, string>([
   ['AUTH_CSRF_INVALID', CSRF_INVALID_TEXT],
   ['AUTH_INVALID_CREDENTIALS', 'Documento o contraseña incorrectos'],
+  [
+    'AUTH_PASSKEY_REGISTRATION_REFUSED',
+    'No pudimos registrar la passkey. Revisa los requisitos y vuelve a intentarlo.',
+  ],
+  ['AUTH_PASSKEY_UNAVAILABLE', 'La passkey o la operación solicitada no está disponible.'],
   ['AUTH_ACCOUNT_DISABLED', 'Tu cuenta está deshabilitada. Contacta al administrador.'],
   ['AUTH_TEMPORARY_PASSWORD_EXPIRED', 'La clave temporal venció, pide una nueva al administrador'],
   [
@@ -48,6 +53,8 @@ const KNOWN_TEXTS = new Map<string, string>([
   ['ADMIN_SELF_DEACTIVATION', 'No puedes desactivar tu propia cuenta.'],
   ['LAST_ACTIVE_ADMIN', 'No puedes desactivar al último administrador activo.'],
   ['ADMIN_NOT_FOUND', 'Ese administrador no existe.'],
+  // Contract v0.29.0: any call may answer it; nothing was saved and it can be sent again.
+  ['SERVICE_BUSY', 'El servicio está ocupado. Inténtalo de nuevo en unos segundos.'],
   ['NETWORK_ERROR', 'No se pudo conectar con el servidor. Inténtalo de nuevo.'],
   ['TIMEOUT', 'El servidor tardó demasiado en responder. Inténtalo de nuevo.'],
   ['UNEXPECTED_ERROR', 'Ocurrió un error inesperado. Inténtalo de nuevo.'],
@@ -105,6 +112,17 @@ function withField(base: BffError, field: string | undefined): BffError {
   return field ? { ...base, field } : base;
 }
 
+/**
+ * The `code` the BFF answered with, even when the local catalog does not know it (an operation's
+ * own code, like CONTRACT_INVALID_FILE or EXPENSE_INVALID_AMOUNT); null when the answer has none.
+ * It is for deciding what to do, never for what to show (QP-ANGWEB-BFF-02).
+ */
+export function bodyCodeOf(error: unknown): string | null {
+  if (!(error instanceof HttpErrorResponse)) return null;
+  const body: unknown = error.error;
+  return isRecord(body) && typeof body['code'] === 'string' ? body['code'] : null;
+}
+
 /** Turns whatever a failed BFF call threw into a {@link BffError}. */
 export function toBffError(error: unknown): BffError {
   if (error instanceof TimeoutError) {
@@ -134,6 +152,17 @@ export function toBffError(error: unknown): BffError {
     return lock ? { ...known(code), lock } : known(code);
   }
   return withField(known(code), fieldOf(body));
+}
+
+/**
+ * {@link toBffError} for a call whose resource may no longer exist: a 404 `RESOURCE_NOT_FOUND`
+ * (which the catalog cannot word, it has no single text) is worded by the screen, «La multa no
+ * existe.», and anything else keeps the catalog's text.
+ */
+export function toBffErrorWithGone(error: unknown, gone: string): BffError {
+  return bodyCodeOf(error) === 'RESOURCE_NOT_FOUND'
+    ? { code: 'RESOURCE_NOT_FOUND', message: gone }
+    : toBffError(error);
 }
 
 // A server text longer than this is not a sentence written for the UI: it is never shown.

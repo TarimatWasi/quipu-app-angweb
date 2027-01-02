@@ -4,6 +4,7 @@ import { anonymousGuard } from '@core/guards/anonymous.guard';
 import { authGuard } from '@core/guards/auth.guard';
 import { contractGuestGuard, temporaryGuestGuard } from '@core/guards/guest.guard';
 import { NO_ACCESS_PATH } from '@core/guards/no-access';
+import { onboardingGuard, registrationGuard } from '@core/guards/onboarding.guard';
 import { passwordChangeGuard } from '@core/guards/password-change.guard';
 import { sessionRestoredGuard } from '@core/guards/session-restored.guard';
 import { AppShellComponent, NO_CURRENT_SECTION } from '@layout/app-shell/app-shell.component';
@@ -42,10 +43,37 @@ export const routes: Routes = [
     path: '',
     component: AppShellComponent,
     canActivate: [authGuard],
+    // On every navigation under the shell, not only when it is entered (TAR-141).
+    canActivateChild: [registrationGuard],
     children: [
+      {
+        path: 'account/security',
+        loadComponent: () =>
+          import('@features/my-account/pages/account-security.component').then(
+            (m) => m.AccountSecurityComponent,
+          ),
+      },
       {
         path: 'home',
         loadChildren: () => import('./home.routes').then((m) => m.HOME_ROUTES),
+      },
+      {
+        path: 'admin/contracts',
+        canActivate: [adminGuard],
+        loadChildren: () =>
+          import('@features/contracts/contracts.routes').then((m) => m.CONTRACTS_ROUTES),
+      },
+      {
+        path: 'admin/environments',
+        canActivate: [adminGuard],
+        loadChildren: () =>
+          import('@features/environments/environments.routes').then((m) => m.ENVIRONMENTS_ROUTES),
+      },
+      {
+        path: 'admin/finance',
+        canActivate: [adminGuard],
+        loadChildren: () =>
+          import('@features/finance/finance.routes').then((m) => m.FINANCE_ROUTES),
       },
       {
         path: 'admin/payments',
@@ -66,11 +94,37 @@ export const routes: Routes = [
             (m) => m.ADMINISTRATORS_ROUTES,
           ),
       },
+      // O1 to O3: a guest's registration. `registrationGuard` sends a guest that has not finished it to
+      // the step it has to do next; this guard keeps out whoever is not registering (TAR-141).
+      {
+        path: 'onboarding',
+        canActivate: [onboardingGuard],
+        loadChildren: () =>
+          import('@features/onboarding/onboarding.routes').then((m) => m.ONBOARDING_ROUTES),
+      },
+      {
+        path: 'guest/contract',
+        canActivate: [contractGuestGuard],
+        loadChildren: () =>
+          import('@features/my-account/my-account.routes').then((m) => m.OWN_CONTRACT_ROUTES),
+      },
       {
         path: 'guest/payments',
         canActivate: [contractGuestGuard],
         loadChildren: () =>
           import('@features/my-account/my-account.routes').then((m) => m.GUEST_PAYMENTS_ROUTES),
+      },
+      {
+        path: 'guest/profile',
+        canActivate: [contractGuestGuard],
+        loadChildren: () =>
+          import('@features/my-account/my-account.routes').then((m) => m.GUEST_PROFILE_ROUTES),
+      },
+      {
+        path: 'temporary-guest/profile',
+        canActivate: [temporaryGuestGuard],
+        loadChildren: () =>
+          import('@features/my-account/my-account.routes').then((m) => m.TEMPORARY_PROFILE_ROUTES),
       },
       {
         path: 'temporary-guest/payment',

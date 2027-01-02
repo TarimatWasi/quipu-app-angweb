@@ -1,14 +1,16 @@
-import { AsyncContentState } from '@shared/data/async-content';
-import { SkeletonBlockComponent } from '@shared/ui/skeleton/skeleton-block.component';
+import { ListFilterState } from '@shared/lists/list-page';
+import { countText } from '@shared/text/list-text';
+import { ResourceContent } from '@shared/data/resource-content';
+import { watchChanges } from '@core/changes/change-resources.service';
 import { SkeletonContentDirective } from '@shared/ui/skeleton/skeleton-content.directive';
 import { PageLoadState } from '@shared/data/page-load-state';
+import { ListFiltersSkeletonComponent } from '@shared/ui/list-filters/list-filters-skeleton.component';
 import { Component, computed, DestroyRef, inject, signal } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { form, FormField } from '@angular/forms/signals';
+import { rxResource, takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { FormField } from '@angular/forms/signals';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { EmptyStateComponent } from '@shared/ui/empty-state/empty-state.component';
-import { nextSort } from '@shared/ui/data-table/list-sort';
 import { ListFiltersComponent } from '@shared/ui/list-filters/list-filters.component';
 import { LoadErrorComponent } from '@shared/ui/load-error/load-error.component';
 import { NowPanelComponent } from '@shared/ui/now-panel/now-panel.component';
@@ -19,7 +21,6 @@ import { PaymentsTableComponent } from '../components/payments-table.component';
 import { AdminPaymentsService } from '../data/admin-payments.service';
 import type { PaymentQueueItem, QueueSummary, PaymentStatus } from '../data/admin-payments.service';
 import {
-  countText,
   DEFAULT_SORT,
   hasFilters,
   LOAD_ERROR_TEXT,
@@ -31,7 +32,7 @@ import {
   toQueueRow,
   visiblePayments,
 } from '../model/payment-queue';
-import type { QueueFilters, QueueSort, QueueView, SortKey } from '../model/payment-queue';
+import type { QueueFilters, QueueView, SortKey } from '../model/payment-queue';
 import { FieldControlDirective } from '@shared/ui/form-field/field-control.directive';
 import { FormFieldComponent } from '@shared/ui/form-field/form-field.component';
 
@@ -44,6 +45,7 @@ import { FormFieldComponent } from '@shared/ui/form-field/form-field.component';
 @Component({
   selector: 'app-payment-queue',
   imports: [
+    ListFiltersSkeletonComponent,
     FieldControlDirective,
     FormFieldComponent,
     EmptyStateComponent,
@@ -56,32 +58,35 @@ import { FormFieldComponent } from '@shared/ui/form-field/form-field.component';
     RouterLink,
     ShowMoreComponent,
     SkeletonComponent,
-    SkeletonBlockComponent,
     SkeletonContentDirective,
   ],
   templateUrl: './payment-queue.component.html',
   styleUrl: './payment-queue.component.scss',
 })
-export class PaymentQueueComponent {
+export class PaymentQueueComponent extends ListFilterState<QueueFilters, SortKey> {
   private readonly payments = inject(AdminPaymentsService);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly views = QUEUE_VIEWS;
+  protected readonly viewNames = QUEUE_VIEWS.map((option) => option.label);
   protected readonly phoneSorts = PHONE_SORTS;
   protected readonly loadErrorText = LOAD_ERROR_TEXT;
   protected readonly noMatchHeading = NO_MATCH_HEADING;
 
   protected readonly view = signal<QueueView>(QUEUE_VIEWS[0]);
-  protected readonly filters = signal<QueueFilters>(NO_FILTERS);
-  protected readonly filterForm = form(this.filters);
-  protected readonly sort = signal<QueueSort>(DEFAULT_SORT);
 
   private readonly items = signal<readonly PaymentQueueItem[]>([]);
   protected readonly nextCursor = signal<string | null>(null);
   private readonly pageLoad = new PageLoadState<PaymentStatus>();
-  private readonly summary = new AsyncContentState<QueueSummary>();
+  /** The panel is a help over the list: without it the queue still works. */
+  private readonly summaryRead = rxResource<QueueSummary, undefined>({
+    stream: () => this.payments.queueSummary(),
+  });
+  private readonly summary = new ResourceContent(this.summaryRead, {
+    message: () => 'No se pudo cargar el resumen de pagos.',
+  });
   protected readonly summaryState = this.summary.state;
 
   protected readonly loading = this.pageLoad.loading;
@@ -102,7 +107,7 @@ export class PaymentQueueComponent {
   });
   protected readonly loadedCount = computed(() => this.items().length);
   protected readonly count = computed(() =>
-    countText(this.rows().length, this.loadedCount(), this.nextCursor() !== null),
+    countText(this.rows().length, this.loadedCount(), this.nextCursor() !== null ? 'cargados' : ''),
   );
   protected readonly panel = computed(() => {
     const summary = this.summary.data();
@@ -112,9 +117,17 @@ export class PaymentQueueComponent {
   private started = false;
 
   constructor() {
+    super({ noFilters: NO_FILTERS, defaultSort: DEFAULT_SORT, phoneSorts: PHONE_SORTS });
     this.destroyRef.onDestroy(() => {
       this.pageLoad.invalidate();
-      this.summary.dispose();
+    });
+    watchChanges({
+      keys: ['admin.payments.queue', 'admin.dashboard'],
+      reload: () => {
+        this.summary.reload();
+        void this.load(undefined, false, true);
+      },
+      busy: () => this.pageLoad.loading() || this.summaryRead.isLoading(),
     });
     // The address decides the view (?vista=), also when only it changes on this same page.
     this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe((params) => {
@@ -127,7 +140,6 @@ export class PaymentQueueComponent {
       this.sort.set(DEFAULT_SORT);
       void this.load();
     });
-    void this.loadSummary();
   }
 
   protected choose(view: QueueView): void {
@@ -137,24 +149,6 @@ export class PaymentQueueComponent {
       queryParams: { vista: view.param },
       replaceUrl: true,
     });
-  }
-
-  protected clearFilters(): void {
-    this.filters.set(NO_FILTERS);
-  }
-
-  protected sortBy(key: SortKey): void {
-    this.sort.update((current) => nextSort(current, key));
-  }
-
-  protected searchFor(search: string): void {
-    this.filters.update((filters) => ({ ...filters, search }));
-  }
-
-  /** «Ordenar por» of a phone: always ascending, as its labels say. */
-  protected sortOnPhone(key: string): void {
-    const choice = PHONE_SORTS.find((option) => option.key === key);
-    if (choice) this.sort.set({ key: choice.key, direction: 'asc' });
   }
 
   /** «Reintentar» asks again what failed: the first page of the view or the next one. */
@@ -170,29 +164,24 @@ export class PaymentQueueComponent {
     }
   }
 
-  /** The panel is a help over the list: without it the queue still works. */
-  protected async loadSummary(): Promise<void> {
-    const request = this.summary.begin();
-    if (request === null) return;
-    try {
-      const summary = await firstValueFrom(this.payments.queueSummary());
-      this.summary.succeed(request, summary);
-    } catch {
-      this.summary.fail(request, 'No se pudo cargar el resumen de pagos.');
-    }
+  protected loadSummary(): void {
+    this.summary.reload();
   }
 
-  private async load(after?: string, retrying = false): Promise<void> {
+  private async load(after?: string, retrying = false, preserve = false): Promise<void> {
     const status = this.view().status;
-    if (after === undefined) {
+    if (after === undefined && !preserve) {
       this.items.set([]);
       this.nextCursor.set(null);
     }
+    if (after === undefined && preserve) this.nextCursor.set(null);
     const sequence = this.pageLoad.begin({ query: status, after: after ?? null }, retrying);
     try {
       const page = await firstValueFrom(this.payments.list(status, after));
       if (!this.pageLoad.succeed(sequence)) return;
-      this.items.update((items) => [...items, ...page.content]);
+      this.items.update((items) =>
+        after === undefined ? [...page.content] : [...items, ...page.content],
+      );
       this.nextCursor.set(page.nextCursor);
     } catch {
       this.pageLoad.fail(sequence);

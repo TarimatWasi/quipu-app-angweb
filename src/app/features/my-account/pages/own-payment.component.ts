@@ -1,3 +1,7 @@
+import { ChangesNoticeComponent } from '@shared/ui/changes-notice/changes-notice.component';
+import { watchChanges } from '@core/changes/change-resources.service';
+import { ProofsEditor } from '@shared/payments/proofs-editor';
+import { ResourceContent } from '@shared/data/resource-content';
 import { ProofKindChoiceComponent } from '@shared/payments/proof-kind-choice.component';
 import { ProofAmountFieldComponent } from '@shared/payments/proof-amount-field.component';
 import { ProofMethodFieldComponent } from '@shared/payments/proof-method-field.component';
@@ -14,12 +18,12 @@ import {
   ElementRef,
   inject,
   Injector,
-  OnInit,
   signal,
 } from '@angular/core';
 import { MatDialog } from '@angular/material/dialog';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { firstValueFrom, Observable } from 'rxjs';
+import { rxResource } from '@angular/core/rxjs-interop';
+import { firstValueFrom, map, Observable, tap } from 'rxjs';
 import type { GuestType } from '@core/auth/auth.service';
 import { toBffErrorWithServerMessage } from '@core/http/bff-error';
 import { GuestPaymentsService, PeriodStatus } from '../data/guest-payments.service';
@@ -33,17 +37,17 @@ import {
   StayPaymentStatus,
   TemporaryGuestPaymentsService,
 } from '../data/temporary-guest-payments.service';
-import { FieldErrors } from '@shared/forms/field-errors';
-import { ProofDrafts } from '@shared/payments/proof-drafts';
 import { proofField, serializeProofs } from '@shared/payments/proof-fields';
 import { focusFirstProblem } from '@shared/forms/form-feedback';
-import { coveredAmountText, creditAppliedText } from '@shared/payments/credit-texts';
 import {
   balanceOf,
   formatMoney,
   formatPeriod,
   formatStay,
   hasRejectedPayment,
+  limaDayOf,
+  longDay,
+  monthName,
   PERIOD_STATUS_LABELS,
   periodLabel,
   takesNewPayment,
@@ -58,63 +62,30 @@ import { FileFieldComponent } from '@shared/ui/file-field/file-field.component';
 import { FieldControlDirective } from '@shared/ui/form-field/field-control.directive';
 import { FormFieldComponent } from '@shared/ui/form-field/form-field.component';
 import { LoadErrorComponent } from '@shared/ui/load-error/load-error.component';
+import { FormSummaryLayoutComponent } from '@shared/forms/form-summary-layout.component';
+import { OwnPaymentSummaryComponent } from '../components/own-payment-summary.component';
 import { PageHeaderComponent } from '@shared/ui/page-header/page-header.component';
 import { PageNoticeComponent } from '@shared/ui/page-notice/page-notice.component';
 import { StatusBadgeComponent } from '@shared/ui/status-badge/status-badge.component';
 import { openPaymentNoticeDialog } from '@shared/payments/payment-notice-dialog.component';
 import { ToastService } from '@shared/ui/toast/toast.service';
+import {
+  HOME_NAMES,
+  paymentSummary,
+  NOTICES,
+  OWN_PROOF_LIMIT_TEXT,
+  OWN_PROOF_TEXTS,
+  ownAmountLabel,
+  OwnPaymentMode,
+  sentText,
+} from '../model/own-payment';
 
-/** H3 and T2 in the SRS: «Puedes juntar hasta 5 comprobantes.» */
-export const OWN_PROOF_LIMIT_TEXT = `Puedes juntar hasta ${String(MAX_PROOFS)} comprobantes.`;
-export const SENT_TEXT = 'Pago enviado. Queda pendiente de revisión.';
 const GENERAL_ERROR_ID = 'own-payment-error';
 const HOME = '/home';
 
-/** What a dialog asks the page to do once it is closed. */
-type AfterNotice = 'stay' | 'reload';
-
-interface Notice {
-  readonly title: string;
-  readonly afterClose: AfterNotice;
+function idOf(id: string | null): string | null {
+  return id !== null && id !== '' ? id : null;
 }
-
-const CHANGED: Notice = { title: 'Tu pago ya cambió', afterClose: 'reload' };
-const NOT_ACTIVE: Notice = { title: 'Tu cuenta no está activa', afterClose: 'stay' };
-
-/**
- * The conflicts the SRS shows as a modal for each kind of guest (H3, T2), with the BFF's own
- * message (QP-UI-17). A payment that can no longer be corrected comes back in read mode.
- */
-const NOTICES: Readonly<Record<GuestType, Readonly<Partial<Record<string, Notice>>>>> = {
-  CONTRACT: {
-    VOUCHER_NO_ACTIVE_CONTRACT: { title: 'No tienes un contrato vigente', afterClose: 'stay' },
-    GUEST_NOT_ACTIVE: NOT_ACTIVE,
-    VOUCHER_ALREADY_EXISTS: { title: 'Este período ya tiene un pago', afterClose: 'reload' },
-    PAYMENT_ALREADY_EXISTS_FOR_PERIOD: { title: 'Ya hay un pago aprobado', afterClose: 'reload' },
-    PAYMENT_NOT_CORRECTABLE: CHANGED,
-    PAYMENT_ALREADY_RESOLVED: CHANGED,
-  },
-  TEMPORARY: {
-    VOUCHER_NO_ACTIVE_STAY: { title: 'No tienes una estadía vigente', afterClose: 'stay' },
-    GUEST_NOT_ACTIVE: NOT_ACTIVE,
-    VOUCHER_ALREADY_EXISTS: {
-      title: 'Ya subiste un voucher para esta estadía',
-      afterClose: 'reload',
-    },
-    PAYMENT_ALREADY_EXISTS_FOR_PERIOD: { title: 'La estadía ya está pagada', afterClose: 'reload' },
-    PAYMENT_NOT_CORRECTABLE: CHANGED,
-    PAYMENT_ALREADY_RESOLVED: CHANGED,
-  },
-};
-
-type LoadState =
-  | { readonly kind: 'loading' }
-  | { readonly kind: 'ready' }
-  | { readonly kind: 'not-found'; readonly message: string }
-  | { readonly kind: 'error'; readonly message: string };
-
-/** What the page is for: a first payment, the correction of a rejected one or reading one. */
-export type OwnPaymentMode = 'new' | 'correct' | 'read';
 
 /**
  * H3 (guest with a contract, CU-17) and T2 (temporary guest, CU-22): a payment with one to five
@@ -127,6 +98,7 @@ export type OwnPaymentMode = 'new' | 'correct' | 'read';
 @Component({
   selector: 'app-own-payment',
   imports: [
+    ChangesNoticeComponent,
     ProofKindChoiceComponent,
     ProofAmountFieldComponent,
     ProofMethodFieldComponent,
@@ -140,6 +112,8 @@ export type OwnPaymentMode = 'new' | 'correct' | 'read';
     FieldControlDirective,
     FormFieldComponent,
     LoadErrorComponent,
+    FormSummaryLayoutComponent,
+    OwnPaymentSummaryComponent,
     PageHeaderComponent,
     PageNoticeComponent,
     StatusBadgeComponent,
@@ -147,7 +121,7 @@ export type OwnPaymentMode = 'new' | 'correct' | 'read';
   templateUrl: './own-payment.component.html',
   styleUrl: './own-payment.component.scss',
 })
-export class OwnPaymentComponent implements OnInit {
+export class OwnPaymentComponent {
   private readonly router = inject(Router);
   private readonly dialog = inject(MatDialog);
   private readonly toasts = inject(ToastService);
@@ -156,17 +130,21 @@ export class OwnPaymentComponent implements OnInit {
   private readonly guestPayments = inject(GuestPaymentsService);
   private readonly temporaryPayments = inject(TemporaryGuestPaymentsService);
 
-  private readonly proofDrafts = new ProofDrafts();
-  private readonly fieldErrors = new FieldErrors();
+  /** The rows of proofs and the errors of the server for them, shared with the other payment page. */
+  protected readonly editor = new ProofsEditor(() => this.submitted(), OWN_PROOF_TEXTS.amountError);
+  private readonly proofDrafts = this.editor.drafts;
+  private readonly fieldErrors = this.editor.errors;
 
-  protected readonly audience: GuestType;
-  protected readonly paymentId: string | null;
+  private readonly route = inject(ActivatedRoute);
+  protected readonly audience: GuestType =
+    this.route.snapshot.data['audience'] === 'TEMPORARY' ? 'TEMPORARY' : 'CONTRACT';
+  protected readonly paymentId: string | null = idOf(this.route.snapshot.paramMap.get('id'));
   protected readonly maxProofs = MAX_PROOFS;
   protected readonly proofLimitText = OWN_PROOF_LIMIT_TEXT;
+  protected readonly proofTexts = OWN_PROOF_TEXTS;
+  protected readonly amountLabel = ownAmountLabel;
   protected readonly generalErrorId = GENERAL_ERROR_ID;
   protected readonly formatMoney = formatMoney;
-  protected readonly creditAppliedText = creditAppliedText;
-  protected readonly coveredAmountText = coveredAmountText;
   protected readonly periodLabel = periodLabel;
   protected readonly statusLabels = PERIOD_STATUS_LABELS;
   protected readonly paymentStatusLabels = PAYMENT_STATUS_LABELS;
@@ -174,10 +152,6 @@ export class OwnPaymentComponent implements OnInit {
   protected readonly periodStatusTones = PERIOD_STATUS_TONES;
   protected readonly home = HOME;
 
-  protected readonly retrying = signal(false);
-  protected readonly refreshing = signal(false);
-  protected readonly refreshError = signal<string | null>(null);
-  protected readonly state = signal<LoadState>({ kind: 'loading' });
   /** The months of the guest with a contract (H3, first payment). */
   protected readonly periods = signal<readonly PeriodStatus[]>([]);
   /** The stay of the temporary guest (T2, first payment). */
@@ -185,7 +159,7 @@ export class OwnPaymentComponent implements OnInit {
   /** The own payment opened by id (correction or read mode). */
   protected readonly payment = signal<GuestPayment | null>(null);
 
-  protected readonly periodChoice = signal('');
+  protected readonly periodChoice = signal(this.route.snapshot.queryParamMap.get('period') ?? '');
   protected readonly periodHelp = computed(() => {
     const item = this.selected();
     return item
@@ -247,7 +221,7 @@ export class OwnPaymentComponent implements OnInit {
 
   /** Whether the proofs form is on screen. */
   protected readonly showForm = computed(() => {
-    if (this.state().kind !== 'ready') return false;
+    if (this.state().kind !== 'ready' || this.sent()) return false;
     switch (this.mode()) {
       case 'correct':
         return true;
@@ -287,43 +261,89 @@ export class OwnPaymentComponent implements OnInit {
   protected readonly proofsError = computed(() => this.serverErrors()['proofs'] ?? null);
   protected readonly atProofLimit = this.proofDrafts.atLimit;
 
+  protected readonly homeName = HOME_NAMES[this.audience];
+  /** The payment went: the screen says so and leads back, instead of leaving. */
+  protected readonly sent = signal(false);
+  protected readonly sentText = computed(() =>
+    sentText(this.audience, monthName(this.payment()?.period ?? this.selected()?.period ?? '')),
+  );
+  protected readonly summary = computed(() =>
+    paymentSummary({
+      audience: this.audience,
+      period: this.selected(),
+      stay: this.stay(),
+      payment: this.payment(),
+    }),
+  );
+  /** «Tu pago de octubre no se aprobó.» / «Tu pago de la estadía no se aprobó.» over the form to correct. */
+  protected readonly rejectedHeading = computed(() => {
+    const month = monthName(this.payment()?.period ?? '');
+    return this.audience === 'CONTRACT' && month !== null
+      ? `Tu pago de ${month} no se aprobó.`
+      : 'Tu pago de la estadía no se aprobó.';
+  });
+
   protected readonly title = computed(() => {
     switch (this.mode()) {
       case 'new':
-        return this.audience === 'CONTRACT' ? 'Subir pago' : 'Subir pago de la estadía';
-      case 'correct': {
-        const payment = this.payment();
-        const label = payment ? this.labelOf(payment) : '';
-        return label ? `Corregir pago de ${label}` : 'Corregir pago';
-      }
+        return 'Subir voucher';
+      case 'correct':
+        return 'Corregir pago';
       case 'read':
         return 'Tu pago';
     }
   });
 
-  private destroyed = false;
-  // Moves with every load, so a late answer of a previous load is ignored.
-  private loadRequest = 0;
+  private readonly destroyRef = inject(DestroyRef);
 
-  constructor() {
-    const route = inject(ActivatedRoute);
-    this.audience = route.snapshot.data['audience'] === 'TEMPORARY' ? 'TEMPORARY' : 'CONTRACT';
-    const id = route.snapshot.paramMap.get('id');
-    this.paymentId = id !== null && id !== '' ? id : null;
-    const period = route.snapshot.queryParamMap.get('period');
-    if (period !== null) this.periodChoice.set(period);
-    inject(DestroyRef).onDestroy(() => {
-      this.destroyed = true;
-    });
-  }
+  /**
+   * What the page reads with it (FE-ANG-CMP-10): the own payment by id, the stay of a temporary
+   * guest or the months of the contract. Each answer fills what the page shows.
+   */
+  private readonly read = rxResource<true, undefined>({
+    stream: () => this.reading().pipe(map((): true => true)),
+  });
+  private readonly content = new ResourceContent(this.read, {
+    message: (error) => toBffErrorWithServerMessage(error).message,
+  });
+  protected readonly retrying = this.content.retrying;
+  protected readonly refreshing = this.content.refreshing;
+  protected readonly refreshError = this.content.refreshProblem;
+  protected readonly state = this.content.page;
 
-  ngOnInit(): void {
-    void this.load();
+  protected readonly changesStale = signal(false);
+  protected readonly changesStarted = watchChanges({
+    keys: () =>
+      this.paymentId !== null
+        ? [`guest.payment:${this.paymentId}`]
+        : [this.audience === 'TEMPORARY' ? 'guest.stay' : 'guest.home'],
+    reload: () => {
+      this.content.reload();
+    },
+    busy: () => this.read.isLoading() || this.busy(),
+    defer: () =>
+      this.showForm() &&
+      (this.periodChoice() !== '' ||
+        this.proofs().some(
+          (proof) =>
+            proof.amount !== '' ||
+            proof.file !== null ||
+            proof.method !== '' ||
+            proof.kind === 'CASH',
+        )),
+    stale: () => {
+      this.changesStale.set(true);
+    },
+  });
+
+  protected reloadChanges(): void {
+    this.changesStale.set(false);
+    this.load();
   }
 
   protected retry(): void {
     if (this.retrying() || this.refreshing() || this.state().kind === 'loading') return;
-    void this.load();
+    this.load();
   }
 
   protected labelOf(payment: GuestPayment): string {
@@ -337,54 +357,32 @@ export class OwnPaymentComponent implements OnInit {
   }
 
   protected proofKindLabel(proof: GuestProof): string {
-    return proof.kind === 'VOUCHER' ? 'Voucher' : 'Efectivo';
+    return proof.kind === 'VOUCHER' ? 'Voucher' : 'Efectivo, sin voucher';
+  }
+
+  /** The line under a proof: its file and means, what the administration verified or that it confirms it. */
+  protected proofDetail(proof: GuestProof): string {
+    const parts: string[] = [];
+    if (proof.kind === 'CASH') parts.push('Lo confirma la administración');
+    if (proof.file) parts.push(proof.file.name);
+    if (proof.method) parts.push(proof.method);
+    if (proof.verifiedAmount !== null)
+      parts.push(`verificado ${formatMoney(proof.verifiedAmount)}`);
+    return parts.join(' · ');
+  }
+
+  /** What the review of the payment says: when it went and what comes next. */
+  protected readText(payment: GuestPayment): string {
+    if (payment.status === 'APPROVED') return 'La administración aprobó este pago.';
+    const day = limaDayOf(payment.submittedAt);
+    const sent =
+      day === null ? 'Enviaste este pago' : `Enviaste este pago el ${longDay(day, new Date())}`;
+    return `${sent} y la administración lo está revisando. No puedes enviar otro mientras tanto; si no se aprueba, te diremos por qué y podrás corregirlo aquí.`;
   }
 
   protected choosePeriod(target: EventTarget | null): void {
     this.periodChoice.set(target instanceof HTMLSelectElement ? target.value : '');
     this.clearServer('period', 'proofs');
-  }
-
-  protected kindOf(index: number, kind: GuestProof['kind']): void {
-    this.proofDrafts.update(index, { kind });
-    this.clearServer(`proofs[${String(index)}].file`, 'proofs');
-  }
-
-  protected typedAmount(index: number, amount: string): void {
-    this.proofDrafts.update(index, {
-      amount,
-    });
-    this.clearServer(`proofs[${String(index)}].amount`, 'proofs');
-  }
-
-  protected typedMethod(index: number, value: string): void {
-    this.proofDrafts.update(index, { method: value });
-  }
-
-  protected picked(index: number, chosen: File | null): void {
-    this.proofDrafts.chooseFile(index, chosen);
-    this.clearServer(`proofs[${String(index)}].file`);
-  }
-
-  protected addProof(): void {
-    if (this.proofDrafts.add()) this.clearServer('proofs');
-  }
-
-  /** Server errors of a proof point to it by position, so they no longer hold once one is removed. */
-  protected removeProof(index: number): void {
-    if (this.proofDrafts.remove(index)) this.fieldErrors.clearPrefix('proofs');
-  }
-
-  protected amountError(index: number): string | null {
-    const server = this.serverErrors()[`proofs[${String(index)}].amount`];
-    if (server) return server;
-    return this.proofDrafts.amountError(index, this.submitted());
-  }
-
-  protected fileError(index: number): string | null {
-    const server = this.serverErrors()[`proofs[${String(index)}].file`];
-    if (server) return server;
-    return this.proofDrafts.fileError(index, this.submitted());
   }
 
   protected async submit(event: Event): Promise<void> {
@@ -406,21 +404,21 @@ export class OwnPaymentComponent implements OnInit {
     try {
       await firstValueFrom(send);
     } catch (error: unknown) {
-      if (!this.destroyed) await this.failed(error);
+      if (!this.destroyRef.destroyed) await this.failed(error);
       return;
     } finally {
-      if (!this.destroyed) this.busy.set(false);
+      if (!this.destroyRef.destroyed) this.busy.set(false);
     }
-    if (this.destroyed) return;
-    this.toasts.show(SENT_TEXT);
-    await this.router.navigateByUrl(HOME);
+    if (this.destroyRef.destroyed) return;
+    this.sent.set(true);
   }
 
   /** The call that sends the payment, or null when the form still has a problem to fix. */
   private request(): Observable<OwnPaymentSummary> | null {
     const proofs = this.proofs();
     const fieldProblem = proofs.some(
-      (_, index) => this.amountError(index) !== null || this.fileError(index) !== null,
+      (_, index) =>
+        this.editor.amountError(index) !== null || this.editor.fileError(index) !== null,
     );
     const mode = this.mode();
     const needsPeriod = mode === 'new' && this.audience === 'CONTRACT';
@@ -449,12 +447,12 @@ export class OwnPaymentComponent implements OnInit {
     if (notice) {
       const ref = openPaymentNoticeDialog(this.dialog, {
         title: notice.title,
-        message,
-        actions: [{ label: 'Entendido', value: 'ok' }],
+        message: notice.text,
+        actions: [{ label: `Ver ${HOME_NAMES[this.audience]}`, value: 'home' }],
       });
       await firstValueFrom(ref.afterClosed());
-      // What the guest can pay or correct changed: show it as it is now.
-      if (notice.afterClose === 'reload' && !this.destroyed) await this.load();
+      // What the guest can pay or correct changed: the account shows it as it is now.
+      if (!this.destroyRef.destroyed) await this.router.navigateByUrl(HOME);
       return;
     }
     const notFound = error instanceof HttpErrorResponse && error.status === 404;
@@ -484,69 +482,48 @@ export class OwnPaymentComponent implements OnInit {
       : null;
   }
 
-  private async load(): Promise<void> {
-    const request = ++this.loadRequest;
-    const refreshing = this.state().kind === 'ready';
-    this.refreshing.set(refreshing);
-    const isRetry = this.state().kind === 'error';
-    this.retrying.set(isRetry);
-    if (!isRetry && !refreshing) this.state.set({ kind: 'loading' });
-    try {
-      const current = () => !this.destroyed && request === this.loadRequest;
-      if (this.paymentId !== null) {
-        await this.loadPayment(this.paymentId, current);
-      } else if (this.audience === 'TEMPORARY') {
-        await this.loadStay(current);
-      } else {
-        await this.loadPeriods(current);
-      }
-      if (current()) {
-        this.refreshError.set(null);
-        this.state.set({ kind: 'ready' });
-      }
-    } catch (error: unknown) {
-      if (!this.destroyed && request === this.loadRequest) this.failLoad(error, refreshing);
-    } finally {
-      if (!this.destroyed && request === this.loadRequest) this.endLoad();
+  /** Reads again what the page shows, keeping it on screen meanwhile. */
+  private load(): void {
+    this.changesStale.set(false);
+    this.content.reload();
+  }
+
+  private reading(): Observable<unknown> {
+    if (this.paymentId !== null) return this.readPayment(this.paymentId);
+    if (this.audience === 'TEMPORARY') {
+      return this.temporaryPayments.paymentStatus().pipe(
+        tap((stay) => {
+          this.stay.set(stay);
+        }),
+      );
     }
-  }
-
-  /** A failed refresh keeps the form and says so; any other failure replaces it. */
-  private failLoad(error: unknown, refreshing: boolean): void {
-    const { message } = toBffErrorWithServerMessage(error);
-    const notFound = error instanceof HttpErrorResponse && error.status === 404;
-    if (refreshing && !notFound) this.refreshError.set(message);
-    else this.state.set({ kind: notFound ? 'not-found' : 'error', message });
-  }
-
-  private endLoad(): void {
-    this.retrying.set(false);
-    this.refreshing.set(false);
+    return this.readPeriods();
   }
 
   /** The own payment by id; a rejected one fills the form with the proofs it was sent with. */
-  private async loadPayment(id: string, current: () => boolean): Promise<void> {
-    const payment = await firstValueFrom(this.api().get(id));
-    if (!current()) return;
-    this.payment.set(payment);
-    this.submitted.set(false);
-    const kept = payment.status === 'REJECTED' ? payment.proofs.slice(0, MAX_PROOFS) : [];
-    this.proofDrafts.reset(kept);
-  }
-
-  private async loadStay(current: () => boolean): Promise<void> {
-    const stay = await firstValueFrom(this.temporaryPayments.paymentStatus());
-    if (current()) this.stay.set(stay);
+  private readPayment(id: string): Observable<unknown> {
+    return this.api()
+      .get(id)
+      .pipe(
+        tap((payment) => {
+          this.payment.set(payment);
+          this.submitted.set(false);
+          const kept = payment.status === 'REJECTED' ? payment.proofs.slice(0, MAX_PROOFS) : [];
+          this.proofDrafts.reset(kept);
+        }),
+      );
   }
 
   /** The months of the contract; a month chosen that no longer takes a payment is dropped. */
-  private async loadPeriods(current: () => boolean): Promise<void> {
-    const periods = await firstValueFrom(this.guestPayments.accountStatus());
-    if (!current()) return;
-    this.periods.set(periods);
-    if (!this.options().some((option) => option.period === this.periodChoice())) {
-      this.periodChoice.set('');
-    }
+  private readPeriods(): Observable<unknown> {
+    return this.guestPayments.accountStatus().pipe(
+      tap((periods) => {
+        this.periods.set(periods);
+        if (!this.options().some((option) => option.period === this.periodChoice())) {
+          this.periodChoice.set('');
+        }
+      }),
+    );
   }
 
   private clearServer(...fields: string[]): void {

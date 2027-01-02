@@ -1,3 +1,4 @@
+import { CHANGES_ENABLED } from '@core/changes/change-stream.service';
 import {
   HttpClient,
   HttpErrorResponse,
@@ -77,6 +78,7 @@ describe('MockPanelComponent', () => {
       'Huésped con contrato',
       'Huésped temporal',
       'Huésped con clave temporal',
+      'Huésped en su registro',
     ]);
     const scenarios = screen.getByLabelText<HTMLSelectElement>('Escenario');
     expect([...scenarios.options].map((option) => option.text.trim())).toEqual([
@@ -135,6 +137,34 @@ describe('MockPanelComponent', () => {
     expect(roles.value).toBe('');
   });
 
+  it('expires the access or the whole session of the role in force (TAR-364)', async () => {
+    await renderPanel();
+    const access = screen.getByRole<HTMLButtonElement>('button', { name: 'Vencer el acceso' });
+    const session = screen.getByRole<HTMLButtonElement>('button', { name: 'Vencer la sesión' });
+    expect([access.disabled, session.disabled]).toEqual([true, true]);
+    expect(screen.getByText('Sin sesión.')).toBeTruthy();
+    const bff = TestBed.inject(MockBff);
+    bff.signIn(DEMO_USERS.admin);
+    await TestBed.inject(ApplicationRef).whenStable();
+    expect(screen.getByText('La sesión está vigente.')).toBeTruthy();
+
+    access.click();
+    await TestBed.inject(ApplicationRef).whenStable();
+    expect(bff.sessionState()).toBe('access-expired');
+    expect(
+      screen.getByText(
+        'El acceso venció: la próxima llamada recibe un 401 y la app lo renueva sola.',
+      ),
+    ).toBeTruthy();
+
+    session.click();
+    await TestBed.inject(ApplicationRef).whenStable();
+    expect(bff.sessionState()).toBe('expired');
+    expect(
+      screen.getByText('La sesión venció: la próxima llamada lleva al inicio de sesión.'),
+    ).toBeTruthy();
+  });
+
   it('keeps the chosen scenario and reloads the page', async () => {
     const reload = await renderPanel();
     choose('Escenario', 'load-error');
@@ -169,8 +199,8 @@ describe('withMockBff', () => {
     const config = withMockBff({
       providers: [{ provide: MOCK_LATENCY, useValue: { normalMs: 0, slowMs: 0 } }],
     });
-    expect(config.providers).toHaveLength(3);
     TestBed.configureTestingModule({ providers: config.providers });
+    expect(TestBed.inject(CHANGES_ENABLED)).toBe(false);
     const error: unknown = await firstValueFrom(
       TestBed.inject(HttpClient).get('/bff/auth/me'),
     ).catch((failure: unknown) => failure);

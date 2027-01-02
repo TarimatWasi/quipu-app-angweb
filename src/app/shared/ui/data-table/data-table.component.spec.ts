@@ -1,3 +1,4 @@
+import { pendingTimers } from '../skeleton/fake-timers.testing';
 import { SkeletonBlockComponent } from '@shared/ui/skeleton/skeleton-block.component';
 import { DataSkeletonCellDirective } from './data-skeleton-cell.directive';
 import { DataSkeletonCardDirective } from './data-skeleton-card.directive';
@@ -6,8 +7,9 @@ import { TestBed } from '@angular/core/testing';
 import { fireEvent, within } from '@testing-library/dom';
 import { DataCardDirective } from './data-card.directive';
 import { DataCellDirective } from './data-cell.directive';
+import { DataDetailDirective } from './data-detail.directive';
 import { DataFooterDirective } from './data-footer.directive';
-import { DataTableComponent } from './data-table.component';
+import { ACTION_WIDTH, columnWidths, DataTableComponent } from './data-table.component';
 import type { DataColumn } from './data-table.component';
 import type { ListSort } from './list-sort';
 
@@ -29,6 +31,7 @@ const COLUMNS: readonly DataColumn<Key>[] = [
   imports: [
     DataCardDirective,
     DataCellDirective,
+    DataDetailDirective,
     DataFooterDirective,
     DataTableComponent,
     SkeletonBlockComponent,
@@ -44,6 +47,7 @@ const COLUMNS: readonly DataColumn<Key>[] = [
       [rows]="rows()"
       [rowId]="rowId"
       [sort]="sort()"
+      [openRows]="open()"
       (sortBy)="pressed.set($event)"
     >
       @if (customSkeleton()) {
@@ -64,6 +68,9 @@ const COLUMNS: readonly DataColumn<Key>[] = [
           ><p>Tarjeta de {{ row.name }}</p></ng-template
         >
       }
+      <ng-template appDataDetail [appDataDetailRows]="rows()" let-row
+        ><p>Detalle de {{ row.name }}</p></ng-template
+      >
       <ng-template appDataFooter
         ><th scope="row">Total</th>
         <td>S/ 30.00</td>
@@ -82,6 +89,7 @@ class HostComponent {
   ]);
   readonly sort = signal<ListSort<Key> | null>({ key: 'amount', direction: 'desc' });
   readonly cards = signal(true);
+  readonly open = signal<readonly string[]>([]);
   readonly pressed = signal<Key | null>(null);
   readonly rowId = (row: Row): string => row.id;
 }
@@ -108,6 +116,20 @@ describe('DataTableComponent (P-08)', () => {
     expect(table.querySelector('tfoot')?.textContent).toContain('S/ 30.00');
   });
 
+  it('draws the detail of the open rows under them, across all the columns (P-24)', async () => {
+    const { fixture, host, root, ui } = await setup();
+    expect(ui.queryByText('Detalle de Luis')).toBeNull();
+
+    host.open.set(['b']);
+    await fixture.whenStable();
+
+    const detail = ui.getByText('Detalle de Luis').closest('td');
+    expect(detail?.getAttribute('colspan')).toBe('3');
+    expect(detail?.closest('tr')?.previousElementSibling?.textContent).toContain('Luis');
+    expect(ui.queryByText('Detalle de Ana')).toBeNull();
+    expect(root.querySelectorAll('.quipu-detail-row')).toHaveLength(1);
+  });
+
   it('says the order with aria-sort and reports the header pressed', async () => {
     const { ui, host, fixture } = await setup();
     const amount = ui.getByRole('columnheader', { name: 'Monto' });
@@ -132,7 +154,7 @@ describe('DataTableComponent (P-08)', () => {
     expect(ui.queryByRole('list')).toBeNull();
     expect(root.querySelector('.quipu-table-wrap')?.classList).not.toContain('quipu-only-wide');
   });
-  it('delays decorative cells, disables sorting, then restores real data without timers', async () => {
+  it('shows decorative cells at once, disables sorting, then restores real data without timers', async () => {
     const { host, fixture, root, ui } = await setup();
     vi.useFakeTimers();
     try {
@@ -141,12 +163,6 @@ describe('DataTableComponent (P-08)', () => {
       expect(ui.getByRole('region', { name: 'Cargando Pagos' }).getAttribute('aria-busy')).toBe(
         'true',
       );
-      expect(root.querySelector('app-skeleton-block')).toBeNull();
-      vi.advanceTimersByTime(299);
-      fixture.detectChanges();
-      expect(root.querySelector('tbody')).toBeNull();
-      vi.advanceTimersByTime(1);
-      fixture.detectChanges();
       expect(root.querySelectorAll('tbody tr')).toHaveLength(2);
       expect(root.querySelectorAll('tbody td')).toHaveLength(6);
       expect(root.querySelector('tfoot')).toBeNull();
@@ -160,20 +176,18 @@ describe('DataTableComponent (P-08)', () => {
       expect(ui.getByRole('table', { name: 'Pagos' })).toBeTruthy();
       expect(ui.getByRole('link', { name: 'Ver 1' })).toBeTruthy();
       expect(root.querySelector('app-skeleton-block')).toBeNull();
-      expect(vi.getTimerCount()).toBe(0);
+      expect(pendingTimers()).toBe(0);
     } finally {
       vi.useRealTimers();
     }
   });
 
-  it('accepts custom cell and mobile layouts and restarts the delay for a new load', async () => {
+  it('accepts custom cell and mobile layouts and shows the skeleton again for a new load', async () => {
     const { host, fixture, root } = await setup();
     vi.useFakeTimers();
     try {
       host.customSkeleton.set(true);
       host.loading.set(true);
-      fixture.detectChanges();
-      vi.advanceTimersByTime(300);
       fixture.detectChanges();
       expect(root.querySelectorAll('tbody [data-shape="circle"]')).toHaveLength(2);
       expect(root.querySelectorAll('.quipu-card [data-shape="badge"]')).toHaveLength(2);
@@ -181,11 +195,55 @@ describe('DataTableComponent (P-08)', () => {
       fixture.detectChanges();
       host.loading.set(true);
       fixture.detectChanges();
-      expect(root.querySelector('tbody')).toBeNull();
+      expect(root.querySelector('tbody')).not.toBeNull();
       fixture.destroy();
-      expect(vi.getTimerCount()).toBe(0);
+      expect(pendingTimers()).toBe(0);
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  describe('widths of the columns (TAR-319)', () => {
+    function render(columns: readonly DataColumn<Key>[]) {
+      const fixture = TestBed.createComponent<DataTableComponent<Row, Key>>(DataTableComponent);
+      fixture.componentRef.setInput('columns', columns);
+      fixture.componentRef.setInput('rows', []);
+      fixture.componentRef.setInput('rowId', (row: Row) => row.id);
+      fixture.componentRef.setInput('caption', 'Pagos');
+      fixture.detectChanges();
+      return fixture.nativeElement as HTMLElement;
+    }
+
+    it('always has a fixed layout and a width for each column, with skeleton or with data', () => {
+      const root = render(COLUMNS);
+
+      expect(root.querySelector('table')?.classList).toContain('quipu-table--fixed');
+      expect(root.querySelectorAll('col')).toHaveLength(COLUMNS.length);
+    });
+
+    it('gives the action column its width and shares the rest, twice for the one that names the row', () => {
+      expect(columnWidths(COLUMNS)).toEqual([
+        `calc((100% - (${ACTION_WIDTH})) * 2 / 3)`,
+        `calc((100% - (${ACTION_WIDTH})) * 1 / 3)`,
+        ACTION_WIDTH,
+      ]);
+    });
+
+    it('lets a column with long text ask for more and another keep a fixed width', () => {
+      expect(
+        columnWidths([
+          { key: 'a', label: 'A', rowHeader: true },
+          { key: 'b', label: 'B', grow: 3 },
+          { key: 'c', label: 'C', width: '6rem' },
+          { key: 'd', label: 'D', align: 'action' },
+        ]),
+      ).toEqual([
+        `calc((100% - (6rem + ${ACTION_WIDTH})) * 2 / 5)`,
+        `calc((100% - (6rem + ${ACTION_WIDTH})) * 3 / 5)`,
+        '6rem',
+        ACTION_WIDTH,
+      ]);
+      expect(columnWidths([{ key: 'a', label: 'A' }])).toEqual(['calc(100% * 1 / 1)']);
+    });
   });
 });

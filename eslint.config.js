@@ -340,6 +340,10 @@ export const createConfig = (features) =>
         '@angular-eslint/prefer-inject': 'error',
         // Angular components and services are decorated classes that may legitimately be empty.
         '@typescript-eslint/no-extraneous-class': ['error', { allowWithDecorator: true }],
+        // typescript-eslint 8.73 adds it to strict-type-checked. Angular types as classes what its
+        // own API documents as plain objects (MatDialogConfig in every dialog, the router snapshots
+        // and DestroyRef in tests); satisfying it would mean casts, which hide more than they show.
+        '@typescript-eslint/no-unsafe-class-instance-assignment': 'off',
         'no-console': 'error',
         'no-debugger': 'error',
         'no-alert': 'error',
@@ -395,6 +399,14 @@ export const createConfig = (features) =>
               'ImportDeclaration[source.value=/skeleton\\/skeleton.component$/] ImportSpecifier[imported.name="SKELETON_TIMING"]',
             message: 'QP-UI-16: keep the shared loading thresholds; override timings only in tests',
           },
+          {
+            // A page reads from a field that starts with it (`started = this.start()`), so the
+            // read does not wait for the first change detection and Sonar S7059 stays quiet. The
+            // shared kit keeps its lifecycle hooks (the skeleton starts its timers in one).
+            selector: "MethodDefinition[key.name='ngOnInit']",
+            message:
+              'FE-ANG-CMP-10: no data is loaded in ngOnInit; start the read from a field (`started = this.start()`)',
+          },
         ],
       },
     },
@@ -438,7 +450,7 @@ export const createConfig = (features) =>
       },
     },
     {
-      files: ['scripts/**/*.mjs', 'eslint.config.js'],
+      files: ['scripts/**/*.mjs', 'worker/**/*.mjs', 'eslint.config.js'],
       extends: [eslint.configs.recommended],
       languageOptions: {
         globals: {
@@ -449,6 +461,9 @@ export const createConfig = (features) =>
           TextDecoder: 'readonly',
           AbortSignal: 'readonly',
           setTimeout: 'readonly',
+          Request: 'readonly',
+          Response: 'readonly',
+          Headers: 'readonly',
         },
       },
     },

@@ -2,6 +2,7 @@ import type { components } from '@core/api/bff.generated';
 import { GUEST_IDS } from '../data/demo-users';
 import { addDays, today } from '../data/mock-dates';
 import { STAY_IDS } from '../data/seed-payments';
+import { CASE_GUEST_IDS } from '../data/seed-contract-cases';
 import { ENVIRONMENT_IDS } from '../data/seed-people';
 import { catalogOf, resetMockSettings, setUpMockBff, SOME_TEXT } from '../mock-bff.testing';
 import type { MockHarness } from '../mock-bff.testing';
@@ -33,13 +34,36 @@ describe('admin guests in the simulated BFF', () => {
       status: 'ALL',
       limit: 100,
     });
-    // The 9 of A3 and A3.1, and the 4 more of A3.2 (under review, up to date, no contract, lapsed).
-    expect(page.content).toHaveLength(13);
+    // The 9 of A3 and A3.1, the 4 more of A3.2 (under review, up to date, no contract, lapsed), the
+    // 5 of A4 (no end date, about to end, expired, finalized, about to begin) and the one that starts
+    // its onboarding (O1).
+    expect(page.content).toHaveLength(19);
     expect(page.pendingActivationCount).toBe(2);
-    expect(page.onboardingCount).toBe(1);
+    expect(page.onboardingCount).toBe(2);
     const current = await mock.get<Schemas['PagedGuests']>('/bff/admin/guests');
     expect(current.content.map((guest) => guest.status)).not.toContain('INACTIVE');
     expect((await mock.fail(mock.get('/bff/admin/guests', { status: 'OTRO' }))).status).toBe(400);
+  });
+
+  it('offers, for A4.1, the active guests of contract type without a contract in force', async () => {
+    const mock = await admin();
+    const free = await mock.get<Schemas['PagedGuests']>('/bff/admin/guests', {
+      type: 'CONTRACT',
+      status: 'ACTIVE',
+      withoutContract: 'true',
+    });
+    expect(free.content.map((guest) => guest.id).sort()).toEqual(
+      [GUEST_IDS.noContract, CASE_GUEST_IDS.expired, CASE_GUEST_IDS.terminated].sort(),
+    );
+    const all = await mock.get<Schemas['PagedGuests']>('/bff/admin/guests', {
+      type: 'CONTRACT',
+      status: 'ACTIVE',
+      withoutContract: 'false',
+    });
+    expect(all.content.length).toBeGreaterThan(1);
+    expect(
+      (await mock.fail(mock.get('/bff/admin/guests', { withoutContract: 'tal' }))).status,
+    ).toBe(400);
   });
 
   it('gives A3 the environment, the expired access and the type and state filters', async () => {
@@ -243,8 +267,9 @@ describe('admin guests in the simulated BFF', () => {
       limit: 100,
     });
     const codes = page.content.map((environment) => environment.code);
-    expect(codes).toEqual(['C2', '203', 'C3']);
-    expect(page.freeCount).toBe(2);
+    expect(codes).toEqual(['105', '203', '207', '208', 'C2', 'C3', 'C4']);
+    // 105 and C2 are free but have somebody coming, so they do not count as free.
+    expect(page.freeCount).toBe(5);
     expect((await mock.fail(mock.get('/bff/admin/environments', { freeTo: today() }))).status).toBe(
       400,
     );

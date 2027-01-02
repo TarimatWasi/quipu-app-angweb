@@ -1,9 +1,229 @@
 /**
- * Generated from the BFF contract v0.21.0 (TarimatWasi/quipu-lib-contracts), spec sha256 d558b4035ca02e5557890b3c94be98533e2d1bfd71acf2498db7459b33109669.
+ * Generated from the BFF contract v0.33.0 (TarimatWasi/quipu-lib-contracts), spec sha256 bc2498450d6dd02990e5dc02b54a9e7b6b216f02a1647dc7f864c9e006b8fa37.
  * Do not edit by hand: run `npm run contract:sync`.
  */
 
 export interface paths {
+    "/admin/changes/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Stream admin resource invalidations (TAR-370)
+         * @description ADR-SSE-01 (TAR-369/TAR-370). UTF-8 SSE byte stream, not a JSON document/array. A blank line terminates a frame. Named events carry JSON data; the media-type x-sse-events map selects its component schema. The first event is ready after subscription registration. Always synchronize visible authorized resources after ready/reconnection, even when epoch/version did not change. Preserve dirty drafts/files; mark edited forms stale instead of rebuilding them. Keep invalidations received during a GET for a subsequent grouped reload. Restart lists from the first page, preserving filters/month. ALL affects mounted, authorized resources only; no background GET fanout or toast per event. No durable delivery, replay, id field or Last-Event-ID recovery. Version gaps do not prove lost changes or order HTTP responses. Server-selected recipients only: no user/session/resource selectors. Resource ids are masked for the receiving session, never the actor. Cookies, role, session/account security version, edge gate and origin are checked before opening. This safe GET does not require CSRF. Idle heartbeats are comments every 20 seconds, with no database query or version increment. Initially four streams per account, 64 globally; one connection per visible browser tab shared by mounted resources. Each frame is at most 8192 UTF-8 bytes; excessive keys/bytes collapse to ALL rather than truncating a frame. Lifetime is min(access-token expiry, opening + 15 minutes). Logout, revocation and security-version changes close affected streams. closing is best-effort; disconnects may happen without it. On access-token-expired or session-updated, close the old EventSource and check/renew through the shared HttpClient refresh path before reopening. session-updated preserves the current sid after password change; other sessions are revoked. session-revoked ends the session. max-duration/server-shutdown may retry. EventSource bypasses HttpClient interceptors and cannot inspect status/headers: close it on error before controlled recovery. A successful /auth/me probe does not prove permission to open this stream. After five consecutive attempts without ready, stop automatic attempts and require an explicit user retry; reset that budget only after ready, not merely the HTTP open event. Network/5xx preserves the session, with capped exponential backoff/jitter (1 to 30 seconds); definitive auth/refresh rejection ends it. A 403 must not create a refresh loop. Respect Retry-After when observable; otherwise wait at least 30 seconds if connection-limit rejection cannot be distinguished. Close when hidden/logout and synchronize on return. Once HTTP 200 is committed, no new status or JSON error replaces the stream: close it, optionally with closing. Existing GETs remain the source of truth. No polling or scheduler is introduced; the bell (notifications tag) is the only inbox. Administrators only receive keys they are authorized to query. Producers are the confirmed domain events of the backend: payments, contracts, guest/access, profile/document, stay, environment, expense, fine and bell mutations, after commit. The start of a business day of Lima (the first request of the day) sends ALL to every open stream: what the date derives (dues, arrears, terms) is reloaded. Deploy compatible consumers before enabling new resource keys.
+         */
+        get: operations["streamAdminChanges"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/guest/changes/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Stream guest resource invalidations (TAR-370)
+         * @description ADR-SSE-01 (TAR-369/TAR-370). UTF-8 SSE byte stream, not a JSON document/array. A blank line terminates a frame. Named events carry JSON data; the media-type x-sse-events map selects its component schema. The first event is ready after subscription registration. Always synchronize visible authorized resources after ready/reconnection, even when epoch/version did not change. Preserve dirty drafts/files; mark edited forms stale instead of rebuilding them. Keep invalidations received during a GET for a subsequent grouped reload. Restart lists from the first page, preserving filters/month. ALL affects mounted, authorized resources only; no background GET fanout or toast per event. No durable delivery, replay, id field or Last-Event-ID recovery. Version gaps do not prove lost changes or order HTTP responses. Server-selected recipients only: no user/session/resource selectors. Resource ids are masked for the receiving session, never the actor. Cookies, role, session/account security version, edge gate and origin are checked before opening. This safe GET does not require CSRF. Idle heartbeats are comments every 20 seconds, with no database query or version increment. Initially four streams per account, 64 globally; one connection per visible browser tab shared by mounted resources. Each frame is at most 8192 UTF-8 bytes; excessive keys/bytes collapse to ALL rather than truncating a frame. Lifetime is min(access-token expiry, opening + 15 minutes). Logout, revocation and security-version changes close affected streams. closing is best-effort; disconnects may happen without it. On access-token-expired or session-updated, close the old EventSource and check/renew through the shared HttpClient refresh path before reopening. session-updated preserves the current sid after password change; other sessions are revoked. session-revoked ends the session. max-duration/server-shutdown may retry. EventSource bypasses HttpClient interceptors and cannot inspect status/headers: close it on error before controlled recovery. A successful /auth/me probe does not prove permission to open this stream. After five consecutive attempts without ready, stop automatic attempts and require an explicit user retry; reset that budget only after ready, not merely the HTTP open event. Network/5xx preserves the session, with capped exponential backoff/jitter (1 to 30 seconds); definitive auth/refresh rejection ends it. A 403 must not create a refresh loop. Respect Retry-After when observable; otherwise wait at least 30 seconds if connection-limit rejection cannot be distinguished. Close when hidden/logout and synchronize on return. Once HTTP 200 is committed, no new status or JSON error replaces the stream: close it, optionally with closing. Existing GETs remain the source of truth. No inbox, polling, bus or scheduler is introduced. Both CONTRACT and TEMPORARY guests use this endpoint. guest.stay is the temporary guest payment-status resource; guest.payment:<id> uses the own detail route for either guest type. A session required to change its temporary password cannot open the stream. guest.profile invalidates the own profile and document metadata for either guest type; it never carries files, signed URLs or personal data. Deploy compatible consumers before enabling this key (TAR-376).
+         */
+        get: operations["streamGuestChanges"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Own bell notifications, newest first
+         * @description The notifications of the authenticated account, newest first, with the unread count for the bell badge. Text is rendered in Spanish by the server when read, from the current data: it is never stored, so a corrected name or label shows corrected. A notification points to the resource it is about (`target`), which the client opens as `NotificationTarget` says for its kind and role. The live key `admin.notifications` invalidates this list and the count when a new notification arrives; reading updates the current tab only. Retention: 90 days.
+         */
+        get: operations["listAdminNotifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/notifications/{id}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark one own notification as read
+         * @description Idempotent — an already read notification answers 204 and keeps its first readAt
+         */
+        post: operations["readAdminNotification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/notifications/read-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark every own notification as read
+         * @description Idempotent; notifications that arrive later stay unread
+         */
+        post: operations["readAllAdminNotifications"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/guest/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Own bell notifications, newest first
+         * @description The notifications of the authenticated account, newest first, with the unread count for the bell badge. Text is rendered in Spanish by the server when read, from the current data: it is never stored, so a corrected name or label shows corrected. A notification points to the resource it is about (`target`), which the client opens as `NotificationTarget` says for its kind and role. The live key `guest.notifications` invalidates this list and the count when a new notification arrives; reading updates the current tab only. Retention: 90 days.
+         */
+        get: operations["listGuestNotifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/guest/notifications/{id}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark one own notification as read
+         * @description Idempotent — an already read notification answers 204 and keeps its first readAt
+         */
+        post: operations["readGuestNotification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/guest/notifications/read-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark every own notification as read
+         * @description Idempotent; notifications that arrive later stay unread
+         */
+        post: operations["readAllGuestNotifications"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/temporary-guest/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Own bell notifications of a temporary guest, newest first
+         * @description The bell of a temporary guest, the same as /guest/notifications in its own area (a guest only reaches the area of its type): PAYMENT_APPROVED and PAYMENT_REJECTED of its payments, PAYMENT_DUE of its stay and REFUND_CREATED when the surplus of its stay is returned. Text is rendered in Spanish by the server when read. The live key `guest.notifications` invalidates this list and the count when a new notification arrives; reading updates the current tab only. Retention: 90 days.
+         */
+        get: operations["listTemporaryGuestNotifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/temporary-guest/notifications/{id}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark one own notification of a temporary guest as read
+         * @description Idempotent — an already read notification answers 204 and keeps its first readAt
+         */
+        post: operations["readTemporaryGuestNotification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/temporary-guest/notifications/read-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark every own notification of a temporary guest as read
+         * @description Idempotent; notifications that arrive later stay unread
+         */
+        post: operations["readAllTemporaryGuestNotifications"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/csrf": {
         parameters: {
             query?: never;
@@ -41,6 +261,142 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/passkeys/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read passkey availability for this origin */
+        get: operations["passkeyConfiguration"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/passkeys/registration/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Authorize a passkey registration with the current password */
+        post: operations["beginPasskeyRegistration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/passkeys/registration/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Register a passkey after verifying the single-use challenge */
+        post: operations["finishPasskeyRegistration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/passkeys/login/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start discoverable passkey authentication and set a temporary browser binding cookie */
+        post: operations["beginPasskeyLogin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/passkeys/login/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Verify the assertion and issue the normal session and CSRF cookies */
+        post: operations["finishPasskeyLogin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/passkeys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List active passkeys and registration eligibility */
+        get: operations["listPasskeys"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/passkeys/{id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Revoke an owned passkey after confirming the current password */
+        post: operations["revokePasskey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/passkeys/first-offer/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decline the first passkey offer after activation; from then on every registration asks the current password */
+        post: operations["declinePasskeyFirstOffer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/logout": {
         parameters: {
             query?: never;
@@ -50,8 +406,31 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Log out */
+        /**
+         * Log out
+         * @description Closes this session on the server (TAR-228): its refresh token stops working and its access token is refused from then on, even before its 15 minutes end. The session is found by the refresh token, so logout also works once the access token has expired. Other sessions of the account stay open.
+         */
         post: operations["logout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Renew the session with the refresh token (TAR-228)
+         * @description Needs only the `refreshToken` cookie and the CSRF pair, not a live access token. On success it rotates the refresh token and issues a new access token for the same session: ids masked in this session stay valid. Within 30 seconds of a rotation the previous refresh token answers 204 without Set-Cookie, so concurrent tabs keep the cookies another tab just received. Rate limited per client.
+         */
+        post: operations["refreshSession"];
         delete?: never;
         options?: never;
         head?: never;
@@ -106,7 +485,7 @@ export interface paths {
         put?: never;
         /**
          * Change password — mandatory on first login (RF-12)
-         * @description `currentPassword` is optional only while the session still has the password change pending (first login with a temporary password) and required otherwise (A0.6, any administrator or guest from the account menu). On success the response sets a fresh `sessionToken` cookie without the pending mark, and every other session of the account stops being valid (decided 2026-11-01). A new password equal to the current (or temporary) one is rejected. Rate limited per session user.
+         * @description `currentPassword` is optional only while the session still has the password change pending (first login with a temporary password) and required otherwise (A0.6, any administrator or guest from the account menu). On success the response sets fresh `sessionToken` and `refreshToken` cookies without the pending mark for this same session, and every other session of the account is closed, refresh tokens included (decided 2026-11-01, TAR-228). A new password equal to the current (or temporary) one is rejected. Rate limited per session user.
          */
         post: operations["changePassword"];
         delete?: never;
@@ -432,8 +811,8 @@ export interface paths {
         };
         get?: never;
         /**
-         * Set or change the account email of a guest, the one password recovery writes to (RF-16, D-76)
-         * @description The account email is the one `requestPasswordReset` writes to; the contact email of the guest (onboarding, profile) stays independent (D-33). The administrator sets it when the guest has none or changes it. Pending password-reset codes of the account stop working, and if the account had another email a notice is sent to it, best-effort. The guest must not be inactive.
+         * Set or change the one email of a guest, the one password recovery writes to (RF-16, TAR-349)
+         * @description The guest has one email, the one of its account, which `requestPasswordReset` writes to (TAR-349). The administrator sets it when the guest has none or changes it, without a verification code. Pending password-reset codes of the account stop working, and if the account had another email a notice is sent to it, best-effort. The guest must not be inactive.
          */
         put: operations["setGuestAccountEmail"];
         post?: never;
@@ -1003,8 +1382,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Own personal and contact data, the account email and the uploaded documents (H5, RN-17)
-         * @description What H5 «Mis datos» shows before editing: the document, the name and contact data the guest keeps (RN-17), the account email where the password recovery link goes (read-only: only the administration changes it, A3.9) and the documents uploaded during the onboarding or later (RN-37, `uploadOwnDocument`), without links: each one opens with `getOwnDocument` (TAR-241). Never cacheable.
+         * Own personal and contact data, the email and the uploaded documents (H5, RN-17)
+         * @description What H5 «Mis datos» shows before editing: the document, the name and contact data the guest keeps (RN-17), its one email, where the password recovery link goes, with the new one waiting for its code if any (TAR-349), and the documents uploaded during the onboarding or later (RN-37, `uploadOwnDocument`), without links: each one opens with `getOwnDocument` (TAR-241). Never cacheable.
          */
         get: operations["getOwnProfile"];
         put?: never;
@@ -1014,6 +1393,46 @@ export interface paths {
         head?: never;
         /** Edit own personal and contact data (CU-20, RN-17) */
         patch: operations["updateOwnProfile"];
+        trace?: never;
+    };
+    "/guest/email-verification": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a code to a new email of the guest (TAR-349)
+         * @description For an active contract guest (H5); a guest still onboarding uses `requestOnboardingEmailVerification`. The code (6 digits) goes to the new email and lives 10 minutes; the current email stays until the code is confirmed. A new request replaces the pending one and its code, and waits 60 seconds since the last code was sent. Never cacheable.
+         */
+        post: operations["requestOwnEmailVerification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/guest/email-verification/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm the code and make the pending email the guest's email (TAR-349)
+         * @description With the right code the pending email becomes the one email of the guest (the account email, where the password recovery goes): a pending password-reset code stops working, the sessions stay open, and the previous email, if any, receives a notice, best-effort. 5 wrong codes end the pending request.
+         */
+        post: operations["confirmOwnEmailVerification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/guest/documents": {
@@ -1086,10 +1505,50 @@ export interface paths {
         get?: never;
         /**
          * Save the personal data step (RF-20, CU-25)
-         * @description Requires the password step to be done (RN-33). Only while the guest is in onboarding; afterwards the data is edited through the profile endpoint.
+         * @description Requires the password step to be done (RN-33). Only while the guest is in onboarding; afterwards the data is edited through the profile endpoint. The email is not part of this step: it changes only by verifying the new one (`requestOnboardingEmailVerification`, TAR-349).
          */
         put: operations["savePersonalData"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/guest/onboarding/email-verification": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a code to a new email of the guest (TAR-349)
+         * @description During the onboarding (O1), for a guest of either type. The code (6 digits) goes to the new email and lives 10 minutes; the current email stays until the code is confirmed. A new request replaces the pending one and its code, and waits 60 seconds since the last code was sent. Never cacheable.
+         */
+        post: operations["requestOnboardingEmailVerification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/guest/onboarding/email-verification/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm the code and make the pending email the guest's email (TAR-349)
+         * @description With the right code the pending email becomes the one email of the guest (the account email, where the password recovery goes): a pending password-reset code stops working, the sessions stay open, and the previous email, if any, receives a notice, best-effort. 5 wrong codes end the pending request.
+         */
+        post: operations["confirmOnboardingEmailVerification"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1225,8 +1684,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Own personal and contact data, the account email and the uploaded documents (T3, RN-17)
-         * @description What T3 «Mis datos» shows before editing: the document, the name and contact data the guest keeps (RN-17), the account email where the password recovery link goes (read-only: only the administration changes it, A3.9) and the documents uploaded during the onboarding or later (RN-37, `uploadTemporaryOwnDocument`), without links: each one opens with `getTemporaryOwnDocument` (TAR-241). Never cacheable.
+         * Own personal and contact data, the email and the uploaded documents (T3, RN-17)
+         * @description What T3 «Mis datos» shows before editing: the document, the name and contact data the guest keeps (RN-17), its one email, where the password recovery link goes, with the new one waiting for its code if any (TAR-349), and the documents uploaded during the onboarding or later (RN-37, `uploadTemporaryOwnDocument`), without links: each one opens with `getTemporaryOwnDocument` (TAR-241). Never cacheable.
          */
         get: operations["getOwnProfileTemporary"];
         put?: never;
@@ -1236,6 +1695,46 @@ export interface paths {
         head?: never;
         /** Edit own personal and contact data (CU-23, RN-17) */
         patch: operations["updateOwnProfileTemporary"];
+        trace?: never;
+    };
+    "/temporary-guest/email-verification": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a code to a new email of the guest (TAR-349)
+         * @description For an active temporary guest (T3); a guest still onboarding uses `requestOnboardingEmailVerification`. The code (6 digits) goes to the new email and lives 10 minutes; the current email stays until the code is confirmed. A new request replaces the pending one and its code, and waits 60 seconds since the last code was sent. Never cacheable.
+         */
+        post: operations["requestOwnTemporaryEmailVerification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/temporary-guest/email-verification/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm the code and make the pending email the guest's email (TAR-349)
+         * @description With the right code the pending email becomes the one email of the guest (the account email, where the password recovery goes): a pending password-reset code stops working, the sessions stay open, and the previous email, if any, receives a notice, best-effort. 5 wrong codes end the pending request.
+         */
+        post: operations["confirmOwnTemporaryEmailVerification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/temporary-guest/documents": {
@@ -1282,6 +1781,133 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        PasskeyPassword: {
+            /** Format: password */
+            currentPassword: string;
+        };
+        PasskeyRegistrationRequest: {
+            /**
+             * Format: password
+             * @description Omitted only while the first passkey offer after activation is open; otherwise required.
+             */
+            currentPassword?: string;
+            name: string;
+        };
+        PasskeyCreationOptions: {
+            /** Format: uuid */
+            ceremonyId: string;
+            /** @description WebAuthn PublicKeyCredentialCreationOptionsJSON (binary fields in base64url) */
+            publicKey: {
+                [key: string]: unknown;
+            };
+        };
+        PasskeyRequestOptions: {
+            /** Format: uuid */
+            ceremonyId: string;
+            /** @description WebAuthn PublicKeyCredentialRequestOptionsJSON (binary fields in base64url) */
+            publicKey: {
+                [key: string]: unknown;
+            };
+        };
+        PasskeyRegistrationVerification: {
+            /** Format: uuid */
+            ceremonyId: string;
+            /** @description WebAuthn RegistrationResponseJSON */
+            credential: {
+                [key: string]: unknown;
+            };
+        };
+        PasskeyLoginVerification: {
+            /** Format: uuid */
+            ceremonyId: string;
+            /** @description WebAuthn AuthenticationResponseJSON */
+            credential: {
+                [key: string]: unknown;
+            };
+        };
+        Passkey: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            lastUsedAt: string | null;
+        };
+        PasskeyList: {
+            credentials: components["schemas"]["Passkey"][];
+            registrationAllowed: boolean;
+            /**
+             * @description NOT_INVITED is deprecated: it is no longer returned, since the pilot invitation was removed. It stays in the enum so consumers keep compiling and is removed in a major version.
+             * @enum {string|null}
+             */
+            reason: "RECOVERY_REQUIRED" | "NOT_INVITED" | "ACCOUNT_UNAVAILABLE" | null;
+        };
+        /**
+         * Format: uuid
+         * @description Random process epoch; changes on restart or before safe-counter exhaustion. Not a session id, database version or durable cursor.
+         */
+        ChangeEpoch: string;
+        /** @description JavaScript-safe process-wide publication counter. Each recipient sees a monotonic subsequence within an epoch; gaps are allowed. Never order HTTP responses or infer lost events from it. No disconnected-user map or replay is required. */
+        ChangeVersion: number;
+        /**
+         * @example {
+         *       "epoch": "f18a40da-6ddf-4ab4-a75b-f4ad8de2d615",
+         *       "version": 0
+         *     }
+         */
+        ChangeReady: {
+            epoch: components["schemas"]["ChangeEpoch"];
+            version: components["schemas"]["ChangeVersion"];
+        };
+        /** @description ADR-SSE-01 administrative groups. admin.guest:<id> groups visible guest detail, history, account-status, payable-periods and stays. admin.contracts groups contract lists/details. admin.environments includes availability filtered by freeFrom/freeTo. admin.environment:<id> groups detail/account-status, the latter only if mounted (no current frontend consumer). No entity data in keys; permission still applies. The set grows without a new major version (x-extensible-enum): a client ignores a key it does not know and keeps the others of the frame; a frame left with no known key is ignored. */
+        AdminChangeKey: string;
+        /**
+         * @example {
+         *       "epoch": "f18a40da-6ddf-4ab4-a75b-f4ad8de2d615",
+         *       "version": 2,
+         *       "invalidate": [
+         *         "admin.dashboard",
+         *         "admin.payments.queue"
+         *       ]
+         *     }
+         */
+        AdminChange: {
+            epoch: components["schemas"]["ChangeEpoch"];
+            version: components["schemas"]["ChangeVersion"];
+            /** @description Distinct resource keys or literal ALL, never an array containing ALL. Over 64 keys or 8192 UTF-8 frame bytes collapses to ALL. Reload mounted authorized resources only; preserve dirty forms/files. */
+            invalidate: "ALL" | components["schemas"]["AdminChangeKey"][];
+        };
+        /** @description ADR-SSE-01 own groups. guest.home groups account-status and credit; guest.payments is paginated history; guest.contract is /guest/contract (singular); guest.stay is /temporary-guest/payment-status. guest.payment:<id> is the own payment detail for either guest type. guest.profile is /guest/profile or /temporary-guest/profile according to the authenticated guest type, including document metadata. Preserve dirty contact fields and selected files; signal stale data and reload only on explicit choice. It does not imply a notification or file transfer. guest.notifications is /guest/notifications or /temporary-guest/notifications according to the authenticated guest type. The set grows without a new major version (x-extensible-enum): a client ignores a key it does not know and keeps the others of the frame; a frame left with no known key is ignored. */
+        GuestChangeKey: string;
+        /**
+         * @example {
+         *       "epoch": "f18a40da-6ddf-4ab4-a75b-f4ad8de2d615",
+         *       "version": 2,
+         *       "invalidate": [
+         *         "guest.home",
+         *         "guest.payments"
+         *       ]
+         *     }
+         */
+        GuestChange: {
+            epoch: components["schemas"]["ChangeEpoch"];
+            version: components["schemas"]["ChangeVersion"];
+            /** @description Distinct resource keys or literal ALL, never an array containing ALL. Over 64 keys or 8192 UTF-8 frame bytes collapses to ALL. Reload mounted authorized resources only; preserve dirty forms/files. */
+            invalidate: "ALL" | components["schemas"]["GuestChangeKey"][];
+        };
+        /**
+         * @example {
+         *       "reason": "access-token-expired"
+         *     }
+         */
+        ChangeClosing: {
+            /**
+             * @description Expiry/session-updated requires session check/renewal before reopening; revoked ends the session. Other reasons may retry with backoff. Absence of closing does not identify a disconnect's cause.
+             * @enum {string}
+             */
+            reason: "access-token-expired" | "session-updated" | "session-revoked" | "max-duration" | "server-shutdown";
+        };
         /**
          * @example {
          *       "code": "AUTH_CSRF_INVALID",
@@ -1313,6 +1939,43 @@ export interface components {
             nextCursor: components["schemas"]["NextCursor"];
             /** @description Expenses of the month, for «Mostrando X de Y» (A6, TAR-240) */
             totalCount: number;
+        };
+        /** @description What happened. Administrators receive PAYMENT_PROOF_SUBMITTED, ONBOARDING_COMPLETED, GUEST_DOCUMENT_UPLOADED, CONTRACT_EXPIRING, PAYMENT_OVERDUE, STAY_ENDING (a one-time stay ends soon) and ACCESS_EXPIRED (an access expired unused: the guest cannot activate until a new one is handed); guests receive PAYMENT_APPROVED, PAYMENT_REJECTED, REFUND_CREATED, FINE_APPLIED, CONTRACT_SIGNED, CONTRACT_TERMINATED and PAYMENT_DUE. Clients show an unknown value with its title and body (forward compatible) instead of failing: the set grows without a new major version (x-extensible-enum). */
+        NotificationType: string;
+        /** @description The resource the notification is about; ids are masked for the session like any other. Where the client takes each kind: Administrators — PAYMENT: GET /admin/payments/{id}; GUEST: GET /admin/guests/{id}; CONTRACT: GET /admin/contracts/{id}; DOCUMENT: the documents of its guest, GET /admin/guests/{guestId}/documents, where `id` is the document (`guestId` is present only for this kind). Guest with a contract — PAYMENT: GET /guest/payments/{id}; CONTRACT: GET /guest/contract (singular; `id` names it, no path takes it); REFUND: GET /guest/credit, where refunds of the credit show; FINE: no guest resource shows fines (they are income of the administration, not part of the guest's debt), so the notification is the whole content and opens nothing. Temporary guest — PAYMENT: GET /temporary-guest/payments/{id}; GUEST (PAYMENT_DUE of a stay): GET /temporary-guest/payment-status; REFUND: GET /temporary-guest/payment-status, whose `surplus` shows the refund (a stay keeps no credit: what was paid over is returned, RN-38, RN-39). A kind the client does not know opens nothing (x-extensible-enum). */
+        NotificationTarget: {
+            kind: string;
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: uuid
+             * @description The guest the document belongs to; only with kind DOCUMENT
+             */
+            guestId?: string;
+        };
+        Notification: {
+            /**
+             * Format: uuid
+             * @description Masked for the session
+             */
+            id: string;
+            type: components["schemas"]["NotificationType"];
+            /** @description Spanish, rendered when read */
+            title: string;
+            /** @description Spanish, rendered when read */
+            body: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            readAt: string | null;
+            /** @description Null when the resource no longer exists */
+            target: components["schemas"]["NotificationTarget"] | null;
+        };
+        PagedNotifications: {
+            content: components["schemas"]["Notification"][];
+            nextCursor: components["schemas"]["NextCursor"];
+            /** @description Unread notifications of the account, for the bell badge */
+            unreadCount: number;
         };
         /** @description Value for `after` to get the next page; `null` when this is the last one */
         NextCursor: string | null;
@@ -1380,23 +2043,43 @@ export interface components {
             message: string;
             field: string;
         };
-        /** @description The email is already the account email of another account, administrator or guest (a guest contact email is not an account email, D-33) */
+        /** @description The email is already the email of another account, administrator or guest; a guest has one email, the one of its account (TAR-349) */
         AccountEmailTakenError: {
             /** @enum {string} */
             code: "ACCOUNT_EMAIL_TAKEN";
             /** @description User-facing message, in Spanish, ready to display in the UI */
             message: string;
             /** @enum {string} */
-            field: "contactEmail" | "email";
+            field: "email";
         };
-        /** @description The contact email already belongs to another guest (D-33); the account email is independent */
-        GuestEmailTakenError: {
+        /** @description A refused email verification (TAR-349); `field` is the input to mark */
+        EmailVerificationError: {
             /** @enum {string} */
-            code: "GUEST_EMAIL_TAKEN";
+            code: "EMAIL_UNCHANGED" | "EMAIL_VERIFICATION_INVALID" | "EMAIL_VERIFICATION_EXPIRED";
             /** @description User-facing message, in Spanish, ready to display in the UI */
             message: string;
             /** @enum {string} */
-            field: "contactEmail";
+            field: "email" | "code";
+        };
+        /** @description Another code was asked for before 60 seconds since the last one (TAR-349) */
+        EmailVerificationCooldownError: {
+            /** @enum {string} */
+            code: "EMAIL_VERIFICATION_COOLDOWN";
+            /** @description User-facing message, in Spanish, ready to display in the UI */
+            message: string;
+            /** @enum {string} */
+            field: "email";
+            /** @description The same value as Retry-After, readable without exposing the header across origins */
+            retryAfterSeconds: number;
+        };
+        /** @description The new email of the guest; a code is sent there (TAR-349) */
+        EmailVerificationInput: {
+            /** Format: email */
+            email: string;
+        };
+        /** @description The six digits sent to the new email (TAR-349) */
+        EmailVerificationConfirmation: {
+            code: string;
         };
         /** @description The guest has a contract in force, so it cannot be deactivated (RN-12). Debt does not block it */
         GuestHasActiveContractError: {
@@ -1773,9 +2456,9 @@ export interface components {
             phone?: string;
             /**
              * Format: email
-             * @description Optional: if present the access (the link or the temporary password, depending on accessMode) is also sent by email (RN-19)
+             * @description Optional: the one email of the guest, the email of its account (D-77, TAR-349). If present the access (the link or the temporary password, depending on accessMode) is also sent there (RN-19)
              */
-            contactEmail?: string;
+            email?: string;
             accessMode: components["schemas"]["AccessMode"];
         };
         /** @description Answer of a registration that created the guest; it always carries the first access */
@@ -1838,15 +2521,21 @@ export interface components {
             documentType?: components["schemas"]["DocumentType"];
             documentNumber?: string;
         };
-        /** @description Personal data step of the onboarding (RN-33) */
+        /** @description Personal data step of the onboarding (RN-33). The email is not here; it changes only by verifying it (TAR-349) */
         PersonalDataInput: {
+            name: string;
+            phone: string;
+            emergencyContact?: components["schemas"]["EmergencyContact"];
+        };
+        /** @description The personal data as the onboarding shows them. Before the step is saved `name` and `phone` are empty and `email` is the one of the account, if any (TAR-349) */
+        PersonalData: {
             name: string;
             phone: string;
             /**
              * Format: email
-             * @description Optional contact email, independent of the account email used to recover the password (D-76, RF-16, A3.9)
+             * @description The one email of the guest, the email of its account; left out when it has none
              */
-            contactEmail?: string;
+            email?: string;
             emergencyContact?: components["schemas"]["EmergencyContact"];
         };
         /** @description The guest's own data for «Mis datos» (H5, T3) */
@@ -1855,29 +2544,30 @@ export interface components {
             documentNumber: string;
             name: string;
             phone: string | null;
-            /** Format: email */
-            contactEmail: string | null;
+            /**
+             * Format: email
+             * @description The one email of the guest, the email of its account: where the password recovery goes (RF-16). It changes by verifying the new one (TAR-349). Null when it has none
+             */
+            email: string | null;
+            /**
+             * Format: email
+             * @description The new email waiting for its code, while the code can still be confirmed (TAR-349); null otherwise
+             */
+            pendingEmail: string | null;
             /** @description The fields of EmergencyContact, inline: an allOf with that schema would reject null (OAS 3.0.3). Null when the guest saved none (RN-29) */
             emergencyContact: {
                 name?: string;
                 relationship?: string;
                 phone?: string;
             } | null;
-            /**
-             * Format: email
-             * @description Where the password recovery link goes (RF-16); read-only for the guest, the administration changes it (A3.9). Null when it has none
-             */
-            accountEmail: string | null;
             documents: components["schemas"]["GuestDocumentRef"][];
             /** @description How many documents a guest may have (5, RN-37) */
             documentsLimit: number;
         };
-        /** @description The guest edits their own data; every field is optional and an absent field keeps its value (RN-17). The document, the contract and the stays are not editable here. */
+        /** @description The guest edits their own data; every field is optional and an absent field keeps its value (RN-17). The document, the contract, the stays and the email are not editable here: the email changes by verifying it (TAR-349). */
         ProfileUpdateInput: {
             name?: string;
             phone?: string;
-            /** Format: email */
-            contactEmail?: string;
             emergencyContact?: components["schemas"]["EmergencyContact"];
         };
         ConsentInput: {
@@ -1931,9 +2621,8 @@ export interface components {
             type: "CONTRACT" | "TEMPORARY";
             hasLoginAccess: boolean;
             phone?: string | null;
-            contactEmail?: string | null;
-            /** @description Email of the account, for the password recovery (A3.9, PUT …/account-email); independent of the contact email (D-76) */
-            accountEmail?: string | null;
+            /** @description The one email of the guest, the email of its account: where the password recovery goes (RF-16). The guest changes it by verifying the new one (TAR-349); the administration sets it with PUT …/account-email without a code (A3.9) */
+            email?: string | null;
             emergencyContact?: components["schemas"]["EmergencyContact"];
             /**
              * Format: date
@@ -1977,9 +2666,8 @@ export interface components {
             type: "CONTRACT" | "TEMPORARY";
             hasLoginAccess: boolean;
             phone?: string | null;
-            contactEmail?: string | null;
-            /** @description Email of the account, for the password recovery (A3.9, PUT …/account-email); independent of the contact email (D-76) */
-            accountEmail?: string | null;
+            /** @description The one email of the guest, the email of its account: where the password recovery goes (RF-16). The guest changes it by verifying the new one (TAR-349); the administration sets it with PUT …/account-email without a code (A3.9) */
+            email?: string | null;
             emergencyContact?: components["schemas"]["EmergencyContact"];
             /**
              * Format: date
@@ -2022,9 +2710,8 @@ export interface components {
             type: "CONTRACT" | "TEMPORARY";
             hasLoginAccess: boolean;
             phone: string;
-            contactEmail?: string | null;
-            /** @description Email of the account, for the password recovery (A3.9, PUT …/account-email); independent of the contact email (D-76) */
-            accountEmail?: string | null;
+            /** @description The one email of the guest, the email of its account: where the password recovery goes (RF-16). The guest changes it by verifying the new one (TAR-349); the administration sets it with PUT …/account-email without a code (A3.9) */
+            email?: string | null;
             emergencyContact?: components["schemas"]["EmergencyContact"];
             /**
              * Format: date
@@ -2067,9 +2754,8 @@ export interface components {
             type: "CONTRACT" | "TEMPORARY";
             hasLoginAccess: boolean;
             phone: string;
-            contactEmail?: string | null;
-            /** @description Email of the account, for the password recovery (A3.9, PUT …/account-email); independent of the contact email (D-76) */
-            accountEmail?: string | null;
+            /** @description The one email of the guest, the email of its account: where the password recovery goes (RF-16). The guest changes it by verifying the new one (TAR-349); the administration sets it with PUT …/account-email without a code (A3.9) */
+            email?: string | null;
             emergencyContact?: components["schemas"]["EmergencyContact"];
             /**
              * Format: date
@@ -2112,9 +2798,8 @@ export interface components {
             type: "CONTRACT" | "TEMPORARY";
             hasLoginAccess: boolean;
             phone?: string | null;
-            contactEmail?: string | null;
-            /** @description Email of the account, for the password recovery (A3.9, PUT …/account-email); independent of the contact email (D-76) */
-            accountEmail?: string | null;
+            /** @description The one email of the guest, the email of its account: where the password recovery goes (RF-16). The guest changes it by verifying the new one (TAR-349); the administration sets it with PUT …/account-email without a code (A3.9) */
+            email?: string | null;
             emergencyContact?: components["schemas"]["EmergencyContact"];
             /**
              * Format: date
@@ -2252,7 +2937,7 @@ export interface components {
         };
         /** @description Onboarding state. While the guest is in onboarding `nextStep` names the step to go to; once active there is no `nextStep` (RN-33, RN-36). */
         OnboardingState: components["schemas"]["OnboardingInProgress"] | components["schemas"]["OnboardingCompleted"];
-        /** @description Onboarding still open (the password is already chosen). Before the personal data step is saved the data is not there yet; from the documents step on it is always returned. */
+        /** @description Onboarding still open (the password is already chosen). The personal data are always returned: before the step is saved `name` and `phone` are empty and `email` is the one of the account (TAR-349). */
         OnboardingInProgress: components["schemas"]["OnboardingPersonalDataPending"] | components["schemas"]["OnboardingDocumentsPending"] | components["schemas"]["OnboardingConsentPending"];
         OnboardingPersonalDataPending: {
             /** @enum {string} */
@@ -2262,6 +2947,12 @@ export interface components {
              * @enum {string}
              */
             nextStep: "PERSONAL_DATA";
+            personalData: components["schemas"]["PersonalData"];
+            /**
+             * Format: email
+             * @description The new email waiting for its code, while the code can still be confirmed (TAR-349); left out when there is none
+             */
+            pendingEmail?: string;
             documents: components["schemas"]["GuestDocumentRef"][];
             consent: components["schemas"]["PendingConsentState"];
         };
@@ -2271,7 +2962,12 @@ export interface components {
             status: "ONBOARDING";
             /** @enum {string} */
             nextStep: "DOCUMENTS";
-            personalData: components["schemas"]["PersonalDataInput"];
+            personalData: components["schemas"]["PersonalData"];
+            /**
+             * Format: email
+             * @description The new email waiting for its code, while the code can still be confirmed (TAR-349); left out when there is none
+             */
+            pendingEmail?: string;
             documents: components["schemas"]["GuestDocumentRef"][];
             consent: components["schemas"]["PendingConsentState"];
         };
@@ -2281,14 +2977,24 @@ export interface components {
             status: "ONBOARDING";
             /** @enum {string} */
             nextStep: "CONSENT";
-            personalData: components["schemas"]["PersonalDataInput"];
+            personalData: components["schemas"]["PersonalData"];
+            /**
+             * Format: email
+             * @description The new email waiting for its code, while the code can still be confirmed (TAR-349); left out when there is none
+             */
+            pendingEmail?: string;
             documents: components["schemas"]["GuestDocumentRef"][];
             consent: components["schemas"]["PendingConsentState"];
         };
         OnboardingCompleted: {
             /** @enum {string} */
             status: "ACTIVE";
-            personalData: components["schemas"]["PersonalDataInput"];
+            personalData: components["schemas"]["PersonalData"];
+            /**
+             * Format: email
+             * @description The new email waiting for its code, while the code can still be confirmed (TAR-349); left out when there is none
+             */
+            pendingEmail?: string;
             documents: components["schemas"]["GuestDocumentRef"][];
             consent: components["schemas"]["AcceptedConsentState"];
         };
@@ -2980,6 +3686,13 @@ export interface components {
             startDate: string;
             /** Format: date */
             endDate: string;
+            /** @description «C1»; with environmentType, «Cabaña C1» (T3). null for an old stay without environment (TAR-237) */
+            environmentCode: string | null;
+            /**
+             * @description null together with environmentCode
+             * @enum {string|null}
+             */
+            environmentType: "ROOM" | "CABIN" | null;
             /**
              * @description OVERDUE once the exit date has passed without an approved payment
              * @enum {string}
@@ -3207,6 +3920,87 @@ export interface components {
         };
     };
     responses: {
+        /** @description Authorized admin invalidations. Ready is first; changed contains only this role's keys. Headers below apply to HTTP 200, not JSON errors sent before opening. Flush complete frames without compression or proxy buffering. Tests must parse UTF-8 SSE framing, including CRLF and split chunks, join data lines, ignore comments, JSON-parse data and validate it against the event's x-sse-events dataSchema below. Generic OpenAPI validation of the response string is insufficient. Also assert ready-first, role isolation, frame byte limit, heartbeat behavior, nondecreasing versions and closure/lifecycle rules. */
+        AdminChangeStream: {
+            headers: {
+                /** @description Do not cache or transform this private stream */
+                "Cache-Control": "no-store, no-transform";
+                /** @description Disable buffering in proxies that support this header */
+                "X-Accel-Buffering": "no";
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example event: ready
+                 *     data: {"epoch":"f18a40da-6ddf-4ab4-a75b-f4ad8de2d615","version":0}
+                 *
+                 *     : heartbeat
+                 *
+                 *     event: changed
+                 *     data: {"epoch":"f18a40da-6ddf-4ab4-a75b-f4ad8de2d615","version":2,"invalidate":["admin.dashboard","admin.payments.queue"]}
+                 *
+                 *     event: changed
+                 *     data: {"epoch":"f18a40da-6ddf-4ab4-a75b-f4ad8de2d615","version":5,"invalidate":"ALL"}
+                 *
+                 *     event: closing
+                 *     data: {"reason":"access-token-expired"}
+                 */
+                "text/event-stream": string;
+            };
+        };
+        /** @description Authorized guest invalidations. Ready is first; changed contains only this role's keys. Headers below apply to HTTP 200, not JSON errors sent before opening. Flush complete frames without compression or proxy buffering. Tests must parse UTF-8 SSE framing, including CRLF and split chunks, join data lines, ignore comments, JSON-parse data and validate it against the event's x-sse-events dataSchema below. Generic OpenAPI validation of the response string is insufficient. Also assert ready-first, role isolation, frame byte limit, heartbeat behavior, nondecreasing versions and closure/lifecycle rules. */
+        GuestChangeStream: {
+            headers: {
+                /** @description Do not cache or transform this private stream */
+                "Cache-Control": "no-store, no-transform";
+                /** @description Disable buffering in proxies that support this header */
+                "X-Accel-Buffering": "no";
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example event: ready
+                 *     data: {"epoch":"f18a40da-6ddf-4ab4-a75b-f4ad8de2d615","version":0}
+                 *
+                 *     : heartbeat
+                 *
+                 *     event: changed
+                 *     data: {"epoch":"f18a40da-6ddf-4ab4-a75b-f4ad8de2d615","version":2,"invalidate":["guest.home","guest.payments"]}
+                 *
+                 *     event: changed
+                 *     data: {"epoch":"f18a40da-6ddf-4ab4-a75b-f4ad8de2d615","version":5,"invalidate":"ALL"}
+                 *
+                 *     event: closing
+                 *     data: {"reason":"access-token-expired"}
+                 */
+                "text/event-stream": string;
+            };
+        };
+        /** @description Before opening only. AUTH_FORBIDDEN for wrong role, forbidden origin or failed edge gate; AUTH_PASSWORD_CHANGE_REQUIRED when the session must change its temporary password. Do not refresh-loop on a 403. */
+        ChangeStreamForbidden: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    code: "AUTH_FORBIDDEN" | "AUTH_PASSWORD_CHANGE_REQUIRED";
+                    /** @description User-facing message in Spanish */
+                    message: string;
+                };
+            };
+        };
+        /** @description Before opening only. RATE_LIMITED for existing request limits or the stream/account/global cap. Connection caps use Retry-After 30 seconds; existing request-limit windows may differ. EventSource cannot inspect status/headers; controlled recovery must avoid reconnect storms and preserve the session. */
+        ChangeStreamLimited: {
+            headers: {
+                /** @description Seconds until another connection may be attempted */
+                "Retry-After": number;
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
         /** @description AUTH_CSRF_INVALID when the CSRF cookie/header pair is missing or invalid. This check can reject the request before authentication or business validation; a valid token does not replace authorization. */
         CsrfInvalid: {
             headers: {
@@ -3396,6 +4190,17 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
+        /** @description `SERVICE_BUSY`: the database could not serve the request in time (no free connection within 5 s, or a statement past its 30 s limit); nothing was saved. Any operation can answer it (OpenAPI 3.0 has no global responses, so none references it): retry after `Retry-After` */
+        ServiceBusy: {
+            headers: {
+                /** @description Seconds until the client may retry */
+                "Retry-After"?: number;
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
         /** @description The file storage (R2) is not configured or failed; nothing was saved — retry later (`FILE_STORAGE_UNAVAILABLE`) */
         FileStorageUnavailable: {
             headers: {
@@ -3457,13 +4262,33 @@ export interface components {
                 "application/json": components["schemas"]["OnboardingConflictError"];
             };
         };
-        /** @description The contact email already belongs to another guest (D-33). The `code` is always `GUEST_EMAIL_TAKEN` and `field` is `contactEmail` */
-        GuestEmailTaken: {
+        /** @description Invalid input (`VALIDATION_ERROR`, `UNKNOWN_FIELD`) or a refused verification (TAR-349): `EMAIL_UNCHANGED` (the email is already the guest's, case-insensitive, `field: email`; nothing is sent), `EMAIL_VERIFICATION_INVALID` (the code does not match, or nothing is pending, `field: code`) or `EMAIL_VERIFICATION_EXPIRED` (the code ran out of its 10 minutes or of its 5 attempts; request a new one, `field: code`) */
+        EmailVerificationRefused: {
             headers: {
                 [name: string]: unknown;
             };
             content: {
-                "application/json": components["schemas"]["GuestEmailTakenError"];
+                "application/json": components["schemas"]["EmailVerificationError"] | components["schemas"]["Error"];
+            };
+        };
+        /** @description `EMAIL_VERIFICATION_COOLDOWN`: a code was sent less than 60 seconds ago (TAR-349), or `RATE_LIMITED` by the address limit (SEC-01). The wait is in `Retry-After` and, for the cooldown, also in `retryAfterSeconds` */
+        EmailVerificationCooldown: {
+            headers: {
+                /** @description Seconds until the client may retry */
+                "Retry-After"?: number;
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["EmailVerificationCooldownError"] | components["schemas"]["Error"];
+            };
+        };
+        /** @description `ACCOUNT_EMAIL_TAKEN`: the email, case-insensitive, already belongs to another account, administrator or guest (`field: email`) */
+        AccountEmailTaken: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["AccountEmailTakenError"];
             };
         };
     };
@@ -3487,6 +4312,282 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    streamAdminChanges: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["AdminChangeStream"];
+            401: components["responses"]["NoSession"];
+            403: components["responses"]["ChangeStreamForbidden"];
+            429: components["responses"]["ChangeStreamLimited"];
+        };
+    };
+    streamGuestChanges: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["GuestChangeStream"];
+            401: components["responses"]["NoSession"];
+            403: components["responses"]["ChangeStreamForbidden"];
+            429: components["responses"]["ChangeStreamLimited"];
+        };
+    };
+    listAdminNotifications: {
+        parameters: {
+            query?: {
+                /** @description Items per page, from 1 to 100. A value out of range is a 400 */
+                limit?: components["parameters"]["Limit"];
+                /** @description Opaque cursor: the `nextCursor` of the previous page. Absent for the first page. Do not build or edit it; a cursor that is not valid is a 400. Keyset pagination: the list keeps its order and the page starts right after the last item seen, so it costs the same on any page. */
+                after?: components["parameters"]["After"];
+                /** @description Only unread notifications when true */
+                unread?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of notifications and the unread count */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PagedNotifications"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["NoSession"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    readAdminNotification: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description CSRF token read from the XSRF-TOKEN cookie by Angular HttpClient. Obtain the cookie via GET /auth/csrf before an unsafe request. Cookie and header must match. Read the current cookie for every request; do not persist or cache the token across authentication transitions. The token does not authenticate the caller. */
+                "X-XSRF-TOKEN": components["parameters"]["XsrfToken"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Notification read */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["NoSession"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    readAllAdminNotifications: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description CSRF token read from the XSRF-TOKEN cookie by Angular HttpClient. Obtain the cookie via GET /auth/csrf before an unsafe request. Cookie and header must match. Read the current cookie for every request; do not persist or cache the token across authentication transitions. The token does not authenticate the caller. */
+                "X-XSRF-TOKEN": components["parameters"]["XsrfToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Notifications read */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["NoSession"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    listGuestNotifications: {
+        parameters: {
+            query?: {
+                /** @description Items per page, from 1 to 100. A value out of range is a 400 */
+                limit?: components["parameters"]["Limit"];
+                /** @description Opaque cursor: the `nextCursor` of the previous page. Absent for the first page. Do not build or edit it; a cursor that is not valid is a 400. Keyset pagination: the list keeps its order and the page starts right after the last item seen, so it costs the same on any page. */
+                after?: components["parameters"]["After"];
+                /** @description Only unread notifications when true */
+                unread?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of notifications and the unread count */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PagedNotifications"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["NoSession"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    readGuestNotification: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description CSRF token read from the XSRF-TOKEN cookie by Angular HttpClient. Obtain the cookie via GET /auth/csrf before an unsafe request. Cookie and header must match. Read the current cookie for every request; do not persist or cache the token across authentication transitions. The token does not authenticate the caller. */
+                "X-XSRF-TOKEN": components["parameters"]["XsrfToken"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Notification read */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["NoSession"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    readAllGuestNotifications: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description CSRF token read from the XSRF-TOKEN cookie by Angular HttpClient. Obtain the cookie via GET /auth/csrf before an unsafe request. Cookie and header must match. Read the current cookie for every request; do not persist or cache the token across authentication transitions. The token does not authenticate the caller. */
+                "X-XSRF-TOKEN": components["parameters"]["XsrfToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Notifications read */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["NoSession"];
+            403: components["responses"]["Forbidden"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    listTemporaryGuestNotifications: {
+        parameters: {
+            query?: {
+                /** @description Items per page, from 1 to 100. A value out of range is a 400 */
+                limit?: components["parameters"]["Limit"];
+                /** @description Opaque cursor: the `nextCursor` of the previous page. Absent for the first page. Do not build or edit it; a cursor that is not valid is a 400. Keyset pagination: the list keeps its order and the page starts right after the last item seen, so it costs the same on any page. */
+                after?: components["parameters"]["After"];
+                /** @description Only unread notifications when true */
+                unread?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of notifications and the unread count */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PagedNotifications"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["NoSession"];
+            403: components["responses"]["GuestAccessDenied"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    readTemporaryGuestNotification: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description CSRF token read from the XSRF-TOKEN cookie by Angular HttpClient. Obtain the cookie via GET /auth/csrf before an unsafe request. Cookie and header must match. Read the current cookie for every request; do not persist or cache the token across authentication transitions. The token does not authenticate the caller. */
+                "X-XSRF-TOKEN": components["parameters"]["XsrfToken"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Notification read */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["NoSession"];
+            403: components["responses"]["GuestAccessDenied"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    readAllTemporaryGuestNotifications: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description CSRF token read from the XSRF-TOKEN cookie by Angular HttpClient. Obtain the cookie via GET /auth/csrf before an unsafe request. Cookie and header must match. Read the current cookie for every request; do not persist or cache the token across authentication transitions. The token does not authenticate the caller. */
+                "X-XSRF-TOKEN": components["parameters"]["XsrfToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Notifications read */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["NoSession"];
+            403: components["responses"]["GuestAccessDenied"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
     getCsrfToken: {
         parameters: {
             query?: never;
@@ -3530,7 +4631,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Session started — HttpOnly JWT cookie issued (SameSite=Lax; Secure) */
+            /** @description Session started — sets the `sessionToken` (access, 15 minutes) and `refreshToken` HttpOnly cookies (SameSite=Lax; Secure; TAR-228) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3554,6 +4655,387 @@ export interface operations {
             429: components["responses"]["TooManyRequests"];
         };
     };
+    passkeyConfiguration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Passkey availability. Browsers enable the pilot only when their origin matches the returned origin. */
+            200: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        enabled: boolean;
+                        origin: string | null;
+                    };
+                };
+            };
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    beginPasskeyRegistration: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description CSRF token read from the XSRF-TOKEN cookie by Angular HttpClient. Obtain the cookie via GET /auth/csrf before an unsafe request. Cookie and header must match. Read the current cookie for every request; do not persist or cache the token across authentication transitions. The token does not authenticate the caller. */
+                "X-XSRF-TOKEN": components["parameters"]["XsrfToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyRegistrationRequest"];
+            };
+        };
+        responses: {
+            /** @description Authorize a passkey registration with the current password */
+            200: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyCreationOptions"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            /** @description Invalid passkey proof or missing full session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description CSRF check, eligibility or password confirmation failed, or registration challenge unavailable */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Passkeys are disabled or the credential does not belong to the session account */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    finishPasskeyRegistration: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description CSRF token read from the XSRF-TOKEN cookie by Angular HttpClient. Obtain the cookie via GET /auth/csrf before an unsafe request. Cookie and header must match. Read the current cookie for every request; do not persist or cache the token across authentication transitions. The token does not authenticate the caller. */
+                "X-XSRF-TOKEN": components["parameters"]["XsrfToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyRegistrationVerification"];
+            };
+        };
+        responses: {
+            /** @description Register a passkey after verifying the single-use challenge */
+            201: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Passkey"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            /** @description Invalid passkey proof or missing full session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description CSRF check, eligibility or password confirmation failed, or registration challenge unavailable */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Passkeys are disabled or the credential does not belong to the session account */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    beginPasskeyLogin: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description CSRF token read from the XSRF-TOKEN cookie by Angular HttpClient. Obtain the cookie via GET /auth/csrf before an unsafe request. Cookie and header must match. Read the current cookie for every request; do not persist or cache the token across authentication transitions. The token does not authenticate the caller. */
+                "X-XSRF-TOKEN": components["parameters"]["XsrfToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Start discoverable passkey authentication and set a temporary browser binding cookie */
+            200: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    /** @description Short-lived HttpOnly, Secure, SameSite=Lax browser binding, scoped to the passkey login paths. */
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyRequestOptions"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            /** @description CSRF check, eligibility or password confirmation failed, or registration challenge unavailable */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Passkeys are disabled or the credential does not belong to the session account */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    finishPasskeyLogin: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description CSRF token read from the XSRF-TOKEN cookie by Angular HttpClient. Obtain the cookie via GET /auth/csrf before an unsafe request. Cookie and header must match. Read the current cookie for every request; do not persist or cache the token across authentication transitions. The token does not authenticate the caller. */
+                "X-XSRF-TOKEN": components["parameters"]["XsrfToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyLoginVerification"];
+            };
+        };
+        responses: {
+            /** @description Verify the assertion and issue the normal session and CSRF cookies */
+            200: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    /** @description The normal HttpOnly session and refresh cookies and the rotated CSRF cookie. */
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionInfo"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            /** @description Invalid passkey proof or missing full session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description CSRF check, eligibility or password confirmation failed, or registration challenge unavailable */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Passkeys are disabled or the credential does not belong to the session account */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    listPasskeys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description List active passkeys and registration eligibility */
+            200: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyList"];
+                };
+            };
+            /** @description Invalid passkey proof or missing full session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            403: components["responses"]["Forbidden"];
+            /** @description Passkeys are disabled or the credential does not belong to the session account */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    revokePasskey: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description CSRF token read from the XSRF-TOKEN cookie by Angular HttpClient. Obtain the cookie via GET /auth/csrf before an unsafe request. Cookie and header must match. Read the current cookie for every request; do not persist or cache the token across authentication transitions. The token does not authenticate the caller. */
+                "X-XSRF-TOKEN": components["parameters"]["XsrfToken"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyPassword"];
+            };
+        };
+        responses: {
+            /** @description Revoke an owned passkey after confirming the current password */
+            204: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["ValidationFailed"];
+            /** @description Invalid passkey proof or missing full session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description CSRF check, eligibility or password confirmation failed, or registration challenge unavailable */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description Passkeys are disabled or the credential does not belong to the session account */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    declinePasskeyFirstOffer: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description CSRF token read from the XSRF-TOKEN cookie by Angular HttpClient. Obtain the cookie via GET /auth/csrf before an unsafe request. Cookie and header must match. Read the current cookie for every request; do not persist or cache the token across authentication transitions. The token does not authenticate the caller. */
+                "X-XSRF-TOKEN": components["parameters"]["XsrfToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The first passkey offer is closed */
+            204: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing full session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description CSRF check failed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     logout: {
         parameters: {
             query?: never;
@@ -3566,7 +5048,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Session closed, cookie invalidated */
+            /** @description Session closed; both session cookies and the CSRF cookie expired */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -3575,6 +5057,38 @@ export interface operations {
             };
             401: components["responses"]["NoSession"];
             403: components["responses"]["CsrfInvalid"];
+        };
+    };
+    refreshSession: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description CSRF token read from the XSRF-TOKEN cookie by Angular HttpClient. Obtain the cookie via GET /auth/csrf before an unsafe request. Cookie and header must match. Read the current cookie for every request; do not persist or cache the token across authentication transitions. The token does not authenticate the caller. */
+                "X-XSRF-TOKEN": components["parameters"]["XsrfToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Session renewed: Set-Cookie replaces `sessionToken` and `refreshToken` (no Set-Cookie inside the 30 second race window) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `AUTH_NO_SESSION`: the refresh token is missing, unknown, expired (7 days without use or 30 days after the login) or revoked; it was already rotated (the session is closed); or the account changed its password or role or was deactivated. The client logs in again */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            403: components["responses"]["CsrfInvalid"];
+            429: components["responses"]["TooManyRequests"];
         };
     };
     getCurrentUser: {
@@ -3619,7 +5133,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Access activated — HttpOnly JWT cookie issued. Always a guest session with the password already set: the guest goes on to the onboarding (never back to the password step) or, if it was already active (administrator-assisted recovery), straight to the home */
+            /** @description Access activated — sets the `sessionToken` and `refreshToken` cookies, as login does (TAR-228). Always a guest session with the password already set: the guest goes on to the onboarding (never back to the password step) or, if it was already active (administrator-assisted recovery), straight to the home */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -3662,7 +5176,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Password updated; Set-Cookie replaces the session */
+            /** @description Password updated; Set-Cookie replaces both session cookies */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -3739,7 +5253,7 @@ export interface operations {
                     code: string;
                     /** @description At most 72 bytes in UTF-8 (bcrypt limit) */
                     newPassword: string;
-                    /** @description Full name of an administrator that activates the account created by another one (RF-22, A0.5, decided 2026-11-01): required while the account has no name, and ignored once it has one. The email of an account without name links to the administrator activation screen instead of the recovery one. */
+                    /** @description Full name of an administrator that activates the account (RF-22, A0.5, decided 2026-11-01): required while the account has no name, and ignored once it has one. It applies to any administrator without a name: the first one (ADR-F2) and the ones created by another. It has at least one character that is not whitespace and no control characters (line break, tab, NUL). The email of an account without name links to the administrator activation screen instead of the recovery one. */
                     name?: string;
                 };
             };
@@ -4300,13 +5814,13 @@ export interface operations {
             400: components["responses"]["ValidationFailed"];
             401: components["responses"]["NoSession"];
             403: components["responses"]["Forbidden"];
-            /** @description `GUEST_INACTIVE` (the document belongs to an inactive guest, RN-12, RN-18), `GUEST_DOCUMENT_TAKEN` (the document belongs to an administrator account, D-34e) or `GUEST_EMAIL_TAKEN` (the contact email already belongs to another guest, D-33) or `ACCOUNT_EMAIL_TAKEN` (the contact email, case-insensitive, is already the account email of another account, administrator or guest; nothing is created, so the guest never ends up without an account email in silence, RF-02, D-77) */
+            /** @description `GUEST_INACTIVE` (the document belongs to an inactive guest, RN-12, RN-18), `GUEST_DOCUMENT_TAKEN` (the document belongs to an administrator account, D-34e) or `ACCOUNT_EMAIL_TAKEN` (the email, case-insensitive, is already the email of another account, administrator or guest, `field: email`; nothing is created, so the guest never ends up without its email in silence, RF-02, D-77, TAR-349) */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["GuestInactiveError"] | components["schemas"]["GuestDocumentTakenError"] | components["schemas"]["GuestEmailTakenError"] | components["schemas"]["AccountEmailTakenError"];
+                    "application/json": components["schemas"]["GuestInactiveError"] | components["schemas"]["GuestDocumentTakenError"] | components["schemas"]["AccountEmailTakenError"];
                 };
             };
             429: components["responses"]["TooManyRequests"];
@@ -6093,7 +7607,68 @@ export interface operations {
             400: components["responses"]["ValidationFailed"];
             401: components["responses"]["NoSession"];
             403: components["responses"]["GuestAccessDenied"];
-            409: components["responses"]["GuestEmailTaken"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    requestOwnEmailVerification: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description CSRF token read from the XSRF-TOKEN cookie by Angular HttpClient. Obtain the cookie via GET /auth/csrf before an unsafe request. Cookie and header must match. Read the current cookie for every request; do not persist or cache the token across authentication transitions. The token does not authenticate the caller. */
+                "X-XSRF-TOKEN": components["parameters"]["XsrfToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailVerificationInput"];
+            };
+        };
+        responses: {
+            /** @description Code sent; the email is pending until its code is confirmed */
+            202: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["EmailVerificationRefused"];
+            401: components["responses"]["NoSession"];
+            403: components["responses"]["GuestAccessDenied"];
+            409: components["responses"]["AccountEmailTaken"];
+            429: components["responses"]["EmailVerificationCooldown"];
+        };
+    };
+    confirmOwnEmailVerification: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description CSRF token read from the XSRF-TOKEN cookie by Angular HttpClient. Obtain the cookie via GET /auth/csrf before an unsafe request. Cookie and header must match. Read the current cookie for every request; do not persist or cache the token across authentication transitions. The token does not authenticate the caller. */
+                "X-XSRF-TOKEN": components["parameters"]["XsrfToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailVerificationConfirmation"];
+            };
+        };
+        responses: {
+            /** @description Email changed */
+            204: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["EmailVerificationRefused"];
+            401: components["responses"]["NoSession"];
+            403: components["responses"]["GuestAccessDenied"];
+            409: components["responses"]["AccountEmailTaken"];
             429: components["responses"]["TooManyRequests"];
         };
     };
@@ -6251,15 +7826,69 @@ export interface operations {
             400: components["responses"]["ValidationFailed"];
             401: components["responses"]["NoSession"];
             403: components["responses"]["OnboardingAccessDenied"];
-            /** @description An onboarding-state conflict (`ONBOARDING_STEP_OUT_OF_ORDER`, `ONBOARDING_ALREADY_COMPLETED`, see the `OnboardingConflict` response) or `GUEST_EMAIL_TAKEN` (the contact email already belongs to another guest, D-33) */
-            409: {
+            409: components["responses"]["OnboardingConflict"];
+        };
+    };
+    requestOnboardingEmailVerification: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description CSRF token read from the XSRF-TOKEN cookie by Angular HttpClient. Obtain the cookie via GET /auth/csrf before an unsafe request. Cookie and header must match. Read the current cookie for every request; do not persist or cache the token across authentication transitions. The token does not authenticate the caller. */
+                "X-XSRF-TOKEN": components["parameters"]["XsrfToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailVerificationInput"];
+            };
+        };
+        responses: {
+            /** @description Code sent; the email is pending until its code is confirmed */
+            202: {
                 headers: {
+                    "Cache-Control": "no-store";
                     [name: string]: unknown;
                 };
-                content: {
-                    "application/json": components["schemas"]["OnboardingConflictError"] | components["schemas"]["GuestEmailTakenError"];
-                };
+                content?: never;
             };
+            400: components["responses"]["EmailVerificationRefused"];
+            401: components["responses"]["NoSession"];
+            403: components["responses"]["OnboardingAccessDenied"];
+            409: components["responses"]["AccountEmailTaken"];
+            429: components["responses"]["EmailVerificationCooldown"];
+        };
+    };
+    confirmOnboardingEmailVerification: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description CSRF token read from the XSRF-TOKEN cookie by Angular HttpClient. Obtain the cookie via GET /auth/csrf before an unsafe request. Cookie and header must match. Read the current cookie for every request; do not persist or cache the token across authentication transitions. The token does not authenticate the caller. */
+                "X-XSRF-TOKEN": components["parameters"]["XsrfToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailVerificationConfirmation"];
+            };
+        };
+        responses: {
+            /** @description Email changed */
+            204: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["EmailVerificationRefused"];
+            401: components["responses"]["NoSession"];
+            403: components["responses"]["OnboardingAccessDenied"];
+            409: components["responses"]["AccountEmailTaken"];
+            429: components["responses"]["TooManyRequests"];
         };
     };
     uploadOnboardingDocument: {
@@ -6618,7 +8247,68 @@ export interface operations {
             400: components["responses"]["ValidationFailed"];
             401: components["responses"]["NoSession"];
             403: components["responses"]["GuestAccessDenied"];
-            409: components["responses"]["GuestEmailTaken"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    requestOwnTemporaryEmailVerification: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description CSRF token read from the XSRF-TOKEN cookie by Angular HttpClient. Obtain the cookie via GET /auth/csrf before an unsafe request. Cookie and header must match. Read the current cookie for every request; do not persist or cache the token across authentication transitions. The token does not authenticate the caller. */
+                "X-XSRF-TOKEN": components["parameters"]["XsrfToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailVerificationInput"];
+            };
+        };
+        responses: {
+            /** @description Code sent; the email is pending until its code is confirmed */
+            202: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["EmailVerificationRefused"];
+            401: components["responses"]["NoSession"];
+            403: components["responses"]["GuestAccessDenied"];
+            409: components["responses"]["AccountEmailTaken"];
+            429: components["responses"]["EmailVerificationCooldown"];
+        };
+    };
+    confirmOwnTemporaryEmailVerification: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description CSRF token read from the XSRF-TOKEN cookie by Angular HttpClient. Obtain the cookie via GET /auth/csrf before an unsafe request. Cookie and header must match. Read the current cookie for every request; do not persist or cache the token across authentication transitions. The token does not authenticate the caller. */
+                "X-XSRF-TOKEN": components["parameters"]["XsrfToken"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailVerificationConfirmation"];
+            };
+        };
+        responses: {
+            /** @description Email changed */
+            204: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["EmailVerificationRefused"];
+            401: components["responses"]["NoSession"];
+            403: components["responses"]["GuestAccessDenied"];
+            409: components["responses"]["AccountEmailTaken"];
             429: components["responses"]["TooManyRequests"];
         };
     };

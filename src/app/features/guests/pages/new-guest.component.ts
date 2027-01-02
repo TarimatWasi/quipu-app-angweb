@@ -19,7 +19,8 @@ import type {
   GuestCreated,
   GuestInput,
 } from '@core/api/clients/admin-guests.service';
-import { firstError, focusFirstProblem } from '@shared/forms/form-feedback';
+import { contactEmailError, phoneError } from '@shared/forms/contact-rules';
+import { firstError, focusFirstProblem, focusWhenInvalid } from '@shared/forms/form-feedback';
 import { FieldControlDirective } from '@shared/ui/form-field/field-control.directive';
 import { FormFieldComponent } from '@shared/ui/form-field/form-field.component';
 import { FactTileComponent } from '@shared/ui/fact-tile/fact-tile.component';
@@ -36,7 +37,6 @@ import {
   ACCESS_MODE_HELP,
   ACCESS_MODE_OPTIONS,
   callFailure,
-  contactEmailError,
   createProblem,
   DOCUMENT_HELP,
   DOCUMENT_TYPE_OPTIONS,
@@ -47,7 +47,6 @@ import {
   inactiveGuestId,
   newGuestFacts,
   PHONE_HELP,
-  phoneError,
   REACTIVATED_TEXT,
   toGuestInput,
 } from '../model/new-guest';
@@ -98,6 +97,7 @@ type FieldErrors = { fieldTree: FieldTree<string>; kind: 'server'; message: stri
   styles: [SUMMARY_LAYOUT_STYLES, NEW_GUEST_STYLES],
 })
 export class NewGuestComponent {
+  private readonly destroyRef = inject(DestroyRef);
   private readonly guests = inject(AdminGuestsService);
   private readonly handoff = inject(AccessHandoffService);
   private readonly router = inject(Router);
@@ -106,7 +106,6 @@ export class NewGuestComponent {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly injector = inject(Injector);
   /** Set when the page goes away: a late answer then neither navigates nor opens a dialog. */
-  private destroyed = false;
 
   protected readonly guestTypes = GUEST_TYPE_OPTIONS;
   protected readonly documentTypes = DOCUMENT_TYPE_OPTIONS;
@@ -129,17 +128,15 @@ export class NewGuestComponent {
         const message = phoneError(field.value());
         return message === null ? undefined : { kind: 'phone', message };
       });
-      validate(path.contactEmail, (field) => {
+      validate(path.email, (field) => {
         const message = contactEmailError(field.value());
-        return message === null ? undefined : { kind: 'contactEmail', message };
+        return message === null ? undefined : { kind: 'email', message };
       });
     },
     {
       submission: {
         action: () => this.create(),
-        onInvalid: () => {
-          focusFirstProblem(this.host, this.injector, GENERAL_ERROR_ID);
-        },
+        onInvalid: focusWhenInvalid(this.host, this.injector, GENERAL_ERROR_ID),
       },
     },
   );
@@ -153,14 +150,8 @@ export class NewGuestComponent {
   protected readonly facts = computed(() => newGuestFacts(this.model()));
   protected readonly numberError = computed(() => firstError(this.guestForm.documentNumber));
   protected readonly phoneError = computed(() => firstError(this.guestForm.phone));
-  protected readonly emailError = computed(() => firstError(this.guestForm.contactEmail));
+  protected readonly emailError = computed(() => firstError(this.guestForm.email));
   protected readonly saving = computed(() => this.guestForm().submitting());
-
-  constructor() {
-    inject(DestroyRef).onDestroy(() => {
-      this.destroyed = true;
-    });
-  }
 
   protected chooseType(type: GuestType): void {
     this.model.update((model) => ({ ...model, type }));
@@ -182,9 +173,9 @@ export class NewGuestComponent {
     try {
       answer = await firstValueFrom(this.guests.create(input));
     } catch (error: unknown) {
-      return this.destroyed ? undefined : this.failed(error, input);
+      return this.destroyRef.destroyed ? undefined : this.failed(error, input);
     }
-    if (this.destroyed) return undefined;
+    if (this.destroyRef.destroyed) return undefined;
     if (answer.alreadyRegistered) {
       this.alreadyRegistered(answer);
     } else {
@@ -201,7 +192,7 @@ export class NewGuestComponent {
       documentNumber: guest.documentNumber,
       type: guest.type,
       phone: input.phone ?? null,
-      contactEmail: input.contactEmail ?? null,
+      email: input.email ?? null,
       access,
       regenerated: false,
     });
@@ -267,7 +258,7 @@ export class NewGuestComponent {
     const fields: Record<NewGuestField, FieldTree<string>> = {
       documentNumber: this.guestForm.documentNumber,
       phone: this.guestForm.phone,
-      contactEmail: this.guestForm.contactEmail,
+      email: this.guestForm.email,
     };
     return fields[field];
   }

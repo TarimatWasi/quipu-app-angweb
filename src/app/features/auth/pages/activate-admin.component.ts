@@ -1,3 +1,4 @@
+import { linkFailure } from './link-failure';
 import { Component, computed, ElementRef, inject, Injector, signal } from '@angular/core';
 import { FieldTree, form, FormField, FormRoot, validate } from '@angular/forms/signals';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -5,20 +6,18 @@ import { firstValueFrom } from 'rxjs';
 import { AuthService } from '@core/auth/auth.service';
 import { BffError, toBffError } from '@core/http/bff-error';
 import { AuthShellComponent } from '@shared/auth-shell/auth-shell.component';
-import { firstError, focusFirstProblem } from '@shared/forms/form-feedback';
+import { firstError, focusWhenInvalid } from '@shared/forms/form-feedback';
 import { FORM_PAGE_STYLES } from '@shared/forms/form-page.styles';
 import { NewPasswordFieldComponent } from '@shared/forms/new-password-field.component';
 import { newPasswordRules } from '@shared/forms/new-password-rules';
 import { FieldControlDirective } from '@shared/ui/form-field/field-control.directive';
 import { FormFieldComponent } from '@shared/ui/form-field/form-field.component';
+import { adminNameProblem } from '../model/admin-name';
 
 interface ActivateAdminModel {
   name: string;
   newPassword: string;
 }
-
-/** The limit of the BFF for the name of an administrator (RF-22). */
-const MAX_NAME_LENGTH = 100;
 
 /** The code of the link; an empty one is the same as none. */
 function codeOf(route: ActivatedRoute): string | null {
@@ -62,24 +61,14 @@ export class ActivateAdminComponent {
   protected readonly activateForm = form(
     this.model,
     (path) => {
-      // The BFF trims the name and wants 1 to 100 characters that are not only spaces.
-      validate(path.name, ({ value }) => {
-        const name = value().trim();
-        if (name === '') {
-          return { kind: 'required', message: 'Escribe tu nombre completo' };
-        }
-        return name.length > MAX_NAME_LENGTH
-          ? { kind: 'maxLength', message: 'Máximo 100 caracteres' }
-          : undefined;
-      });
+      // The BFF trims the name and wants 1 to 100 characters, none of control and not only spaces.
+      validate(path.name, ({ value }) => adminNameProblem(value()) ?? undefined);
       newPasswordRules(path.newPassword);
     },
     {
       submission: {
         action: () => this.activate(),
-        onInvalid: () => {
-          focusFirstProblem(this.host, this.injector, 'activate-admin-error');
-        },
+        onInvalid: focusWhenInvalid(this.host, this.injector, 'activate-admin-error'),
       },
     },
   );
@@ -110,18 +99,17 @@ export class ActivateAdminComponent {
     return undefined;
   }
 
-  private failure({ code, message, field }: BffError) {
-    focusFirstProblem(this.host, this.injector, 'activate-admin-error');
+  private failure(error: BffError) {
     // A wrong name or password does not use up the code: the person corrects it and tries again.
-    if (field === 'name') {
-      return [{ fieldTree: this.nameField(), kind: 'server', message }];
-    }
-    if (field === 'newPassword') {
-      return [{ fieldTree: this.newPasswordField(), kind: 'server', message }];
-    }
-    this.codeRejected.set(code === 'AUTH_INVALID_OR_EXPIRED_CODE');
-    this.serverError.set(message);
-    return undefined;
+    return linkFailure({
+      error,
+      fields: { name: this.nameField(), newPassword: this.newPasswordField() },
+      errorId: 'activate-admin-error',
+      host: this.host,
+      injector: this.injector,
+      serverError: this.serverError,
+      rejected: this.codeRejected,
+    });
   }
 
   /** The explicit types break the circular inference between the form and its submit action. */

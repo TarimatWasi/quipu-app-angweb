@@ -1,8 +1,10 @@
-import { NgOptimizedImage, NgTemplateOutlet } from '@angular/common';
+import { NgTemplateOutlet } from '@angular/common';
+import { EmblemComponent } from '@shared/ui/emblem/emblem.component';
 import {
   Component,
   computed,
   DestroyRef,
+  effect,
   ElementRef,
   inject,
   Injector,
@@ -13,10 +15,23 @@ import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
 import { filter, firstValueFrom, map } from 'rxjs';
 import { AuthService } from '@core/auth/auth.service';
+import { PasskeysService } from '@core/auth/passkeys.service';
 import { ToastComponent } from '@shared/ui/toast/toast.component';
 import { toBffError } from '@core/http/bff-error';
-import { accountEntriesFor, isCurrent, NavEntry, roleLabelFor, sectionsFor } from './app-nav';
+import {
+  accountEntriesFor,
+  bellAudienceFor,
+  isCurrent,
+  NavEntry,
+  roleLabelFor,
+  sectionsFor,
+} from './app-nav';
+import { NotificationBellComponent } from '@layout/notifications/notification-bell.component';
+import { CHANGE_PASSWORD_ACTION } from '@shared/ui/account-actions/change-password-action';
+import type { ChangePasswordAction } from '@shared/ui/account-actions/change-password-action';
 import { ToastService } from '@shared/ui/toast/toast.service';
+import { ChangeStreamService } from '@core/changes/change-stream.service';
+import { PageNoticeComponent } from '@shared/ui/page-notice/page-notice.component';
 
 /**
  * Key of the route data that tells the shell its pages belong to no section (A0.7, a page that
@@ -35,11 +50,35 @@ export const PASSWORD_CHANGED_TEXT = 'Contraseña cambiada.';
  * panel behind «Menú». A session without sections (onboarding) only has «Salir»; without a session
  * (A0.7, a page that does not exist) the bar has only the emblem and «Quipu».
  */
+/** The action the pages of the shell use to open A0.6; a changed password is told with a toast. */
+function changePasswordAction(): ChangePasswordAction {
+  const injector = inject(Injector);
+  const toasts = inject(ToastService);
+  return async (restoreFocus) => {
+    const { openChangePasswordFromInjector } =
+      await import('@layout/account/change-password-dialog.component');
+    openChangePasswordFromInjector(injector, restoreFocus ?? true)
+      .afterClosed()
+      .subscribe((changed) => {
+        if (changed === true) toasts.show(PASSWORD_CHANGED_TEXT, { tone: 'success' });
+      });
+  };
+}
+
 @Component({
   selector: 'app-shell',
-  imports: [NgOptimizedImage, NgTemplateOutlet, RouterLink, RouterOutlet, ToastComponent],
+  imports: [
+    EmblemComponent,
+    NgTemplateOutlet,
+    RouterLink,
+    RouterOutlet,
+    ToastComponent,
+    PageNoticeComponent,
+    NotificationBellComponent,
+  ],
   templateUrl: './app-shell.component.html',
   styleUrl: './app-shell.component.scss',
+  providers: [{ provide: CHANGE_PASSWORD_ACTION, useFactory: changePasswordAction }],
   host: {
     '(document:keydown.escape)': 'closeWithEscape()',
     '(document:click)': 'closeWhenOutside($event)',
@@ -47,6 +86,8 @@ export const PASSWORD_CHANGED_TEXT = 'Contraseña cambiada.';
 })
 export class AppShellComponent {
   private readonly auth = inject(AuthService);
+  private readonly passkeys = inject(PasskeysService);
+  private readonly changeStream = inject(ChangeStreamService);
   private readonly router = inject(Router);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly injector = inject(Injector);
@@ -67,12 +108,31 @@ export class AppShellComponent {
 
   protected readonly session = this.auth.session;
   protected readonly sections = computed(() => sectionsFor(this.session()));
-  protected readonly accountEntries = computed(() => accountEntriesFor(this.session()));
+  protected readonly accountEntries = computed(() =>
+    accountEntriesFor(this.session(), this.passkeys.enabled()),
+  );
   protected readonly roleLabel = computed(() => roleLabelFor(this.session()));
+  protected readonly bellAudience = computed(() => bellAudienceFor(this.session()));
   protected readonly accountOpen = signal(false);
   protected readonly panelOpen = signal(false);
   protected readonly leaving = signal(false);
   protected readonly toasts = inject(ToastService);
+  protected readonly streamRetryRequired = this.changeStream.retryRequired;
+
+  protected readonly changesEffect = effect(() => {
+    const session = this.auth.session();
+    if (session && session.guestStatus !== 'ONBOARDING') {
+      this.changeStream.start();
+    } else {
+      this.changeStream.stop();
+    }
+  });
+
+  constructor() {
+    this.destroyRef.onDestroy(() => {
+      this.changeStream.stop();
+    });
+  }
 
   protected current(entry: NavEntry): boolean {
     return !this.sectionless && isCurrent(entry, this.url());
@@ -80,6 +140,10 @@ export class AppShellComponent {
 
   protected toggleAccount(): void {
     this.accountOpen.update((open) => !open);
+  }
+
+  protected retryChanges(): void {
+    this.changeStream.retry();
   }
 
   protected togglePanel(): void {
@@ -150,10 +214,12 @@ export class AppShellComponent {
   protected async leave(): Promise<void> {
     if (this.leaving()) return;
     this.leaving.set(true);
+    this.changeStream.stop();
     try {
       await firstValueFrom(this.auth.logout());
       await this.router.navigateByUrl('/login?signedOut=1');
     } catch (error: unknown) {
+      if (this.auth.isAuthenticated()) this.changeStream.start();
       this.toasts.show(toBffError(error).message);
     } finally {
       this.leaving.set(false);

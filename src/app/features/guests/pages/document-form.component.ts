@@ -1,6 +1,9 @@
+import { ResourceContent } from '@shared/data/resource-content';
+import { watchChanges } from '@core/changes/change-resources.service';
+import { ChangesNoticeComponent } from '@shared/ui/changes-notice/changes-notice.component';
+import { RefreshErrorComponent } from '@shared/ui/refresh-error/refresh-error.component';
 import { FormSummaryLayoutComponent } from '@shared/forms/form-summary-layout.component';
 import { GuestFormHeaderComponent } from '../components/guest-form-header.component';
-import { LoadErrorComponent } from '@shared/ui/load-error/load-error.component';
 import { SkeletonComponent } from '@shared/ui/skeleton/skeleton.component';
 import { SkeletonContentDirective } from '@shared/ui/skeleton/skeleton-content.directive';
 import { SkeletonFieldsComponent } from '@shared/ui/skeleton/skeleton-fields.component';
@@ -14,15 +17,16 @@ import {
   ElementRef,
   inject,
   Injector,
-  OnInit,
   signal,
 } from '@angular/core';
 import { MatDialog } from '@angular/material/dialog';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { firstValueFrom } from 'rxjs';
+import { rxResource } from '@angular/core/rxjs-interop';
+import { firstValueFrom, tap } from 'rxjs';
 import {
   AdminGuestsService,
   DocumentType,
+  GuestDetail,
   GuestUpdate,
   PendingGuestDetail,
 } from '@core/api/clients/admin-guests.service';
@@ -41,6 +45,8 @@ import {
   guestName,
   todayText,
 } from '../model/guest-texts';
+import { DOCUMENT_LOCKED_TEXT, documentProblem, goneText } from '../model/stay-document-failures';
+import { callFailure } from '@shared/forms/call-failure';
 import { GUEST_FORM_STYLES } from './guest-form.styles';
 import { ToastService } from '@shared/ui/toast/toast.service';
 
@@ -53,8 +59,10 @@ type LoadState =
 
 const GENERAL_ERROR_ID = 'document-form-error';
 
-/** RN-36, as the catalog words GUEST_DOCUMENT_LOCKED. */
-const LOCKED_TEXT = 'El documento solo se corrige antes de que el huésped active su acceso';
+/** Only a guest that has not activated its account has a document that can be corrected. */
+function isPending(guest: GuestDetail): guest is PendingGuestDetail {
+  return guest.status === 'PENDING_ACTIVATION';
+}
 
 const DOCUMENT_TYPES = (Object.keys(DOCUMENT_TYPE_CHIPS) as DocumentType[]).map((value) => ({
   value,
@@ -68,9 +76,10 @@ const DOCUMENT_TYPES = (Object.keys(DOCUMENT_TYPE_CHIPS) as DocumentType[]).map(
 @Component({
   selector: 'app-document-form',
   imports: [
+    ChangesNoticeComponent,
+    RefreshErrorComponent,
     FormSummaryLayoutComponent,
     GuestFormHeaderComponent,
-    LoadErrorComponent,
     SkeletonBlockComponent,
     SkeletonFactsComponent,
     SkeletonFieldsComponent,
@@ -81,7 +90,7 @@ const DOCUMENT_TYPES = (Object.keys(DOCUMENT_TYPE_CHIPS) as DocumentType[]).map(
   templateUrl: './document-form.component.html',
   styles: [GUEST_PAGE_STYLES, GUEST_FORM_STYLES],
 })
-export class DocumentFormComponent implements OnInit {
+export class DocumentFormComponent {
   private readonly guests = inject(AdminGuestsService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
@@ -92,20 +101,48 @@ export class DocumentFormComponent implements OnInit {
 
   protected readonly generalErrorId = GENERAL_ERROR_ID;
   protected readonly documentTypes = DOCUMENT_TYPES;
-  protected readonly lockedText = LOCKED_TEXT;
+  protected readonly lockedText = DOCUMENT_LOCKED_TEXT;
   protected readonly today = todayText();
   protected readonly describedBy = describedBy;
-  protected guestId = '';
+  protected readonly guestId = this.route.snapshot.paramMap.get('id') ?? '';
 
-  protected readonly retrying = signal(false);
-  protected readonly refreshing = signal(false);
-  protected readonly refreshError = signal<string | null>(null);
-  protected readonly state = signal<LoadState>({ kind: 'loading' });
-  protected readonly loaded = signal<PendingGuestDetail | null>(null);
   /** The name the back link uses, kept when the guest turns out to be no longer pending. */
   protected readonly who = signal<string | null>(null);
   protected readonly documentType = signal<DocumentType>('DNI');
   protected readonly documentNumber = signal('');
+
+  /**
+   * The guest with its current `version`, read with the page (FE-ANG-CMP-10); its answer starts
+   * the form from its document. A guest that is no longer pending is shown as locked.
+   */
+  private readonly read = rxResource<GuestDetail, undefined>({
+    stream: () =>
+      this.guests.get(this.guestId).pipe(
+        tap((guest) => {
+          this.who.set(guestName(guest));
+          if (!isPending(guest)) return;
+          this.documentType.set(guest.documentType);
+          this.documentNumber.set(guest.documentNumber);
+        }),
+      ),
+  });
+  private readonly content = new ResourceContent(this.read, {
+    message: (error) => toBffErrorWithServerMessage(error).message,
+  });
+  protected readonly retrying = this.content.retrying;
+  protected readonly refreshing = this.content.refreshing;
+  protected readonly refreshError = this.content.refreshProblem;
+  /** A guest that is no longer pending is shown as locked. */
+  protected readonly state = computed<LoadState>(() => {
+    const page = this.content.page();
+    if (page.kind !== 'ready') return page;
+    const guest = this.content.data();
+    return guest !== null && isPending(guest) ? page : { kind: 'locked' };
+  });
+  protected readonly loaded = computed<PendingGuestDetail | null>(() => {
+    const guest = this.content.data();
+    return guest !== null && isPending(guest) ? guest : null;
+  });
   protected readonly submitted = signal(false);
   protected readonly busy = signal(false);
   protected readonly generalError = signal<string | null>(null);
@@ -153,18 +190,24 @@ export class DocumentFormComponent implements OnInit {
       : null;
   });
 
-  private request = 0;
-  private destroyed = false;
+  private readonly destroyRef = inject(DestroyRef);
 
-  constructor() {
-    inject(DestroyRef).onDestroy(() => {
-      this.destroyed = true;
-    });
-  }
+  protected readonly changesStale = signal(false);
+  protected readonly changesStarted = watchChanges({
+    keys: [`admin.guest:${this.guestId}`],
+    reload: () => {
+      this.load();
+    },
+    busy: () => this.read.isLoading() || this.busy(),
+    defer: () => Object.keys(this.changes()).length > 0,
+    stale: () => {
+      this.changesStale.set(true);
+    },
+  });
 
-  ngOnInit(): void {
-    this.guestId = this.route.snapshot.paramMap.get('id') ?? '';
-    void this.load();
+  protected reloadChanges(): void {
+    this.changesStale.set(false);
+    this.load();
   }
 
   protected chooseType(type: DocumentType): void {
@@ -179,7 +222,7 @@ export class DocumentFormComponent implements OnInit {
 
   protected retry(): void {
     if (this.retrying() || this.refreshing() || this.state().kind === 'loading') return;
-    void this.load();
+    this.load();
   }
 
   protected async submit(event: Event): Promise<void> {
@@ -199,12 +242,12 @@ export class DocumentFormComponent implements OnInit {
         this.guests.updateGuest(this.guestId, withVersion(loaded, this.changes())),
       );
     } catch (error: unknown) {
-      if (!this.destroyed) await this.failed(error);
+      if (!this.destroyRef.destroyed) await this.failed(error);
       return;
     } finally {
-      if (!this.destroyed) this.busy.set(false);
+      if (!this.destroyRef.destroyed) this.busy.set(false);
     }
-    if (this.destroyed) return;
+    if (this.destroyRef.destroyed) return;
     this.toasts.show(DOCUMENT_UPDATED_TEXT);
     await this.backToGuest();
   }
@@ -213,17 +256,14 @@ export class DocumentFormComponent implements OnInit {
     if (isConcurrentModification(error)) {
       return this.concurrent();
     }
-    const { message } = toBffErrorWithServerMessage(error);
     if (error instanceof HttpErrorResponse && error.status === 404) {
-      this.toasts.show(message);
+      this.toasts.show(goneText(callFailure(error)));
       return this.backToGuest();
     }
-    if (error instanceof HttpErrorResponse && (error.status === 400 || error.status === 409)) {
-      // GUEST_DOCUMENT_LOCKED, GUEST_DOCUMENT_TAKEN and VALIDATION_ERROR go under the document.
-      this.serverError.set(message);
-    } else {
-      this.generalError.set(message);
-    }
+    // GUEST_DOCUMENT_LOCKED, GUEST_DOCUMENT_TAKEN and VALIDATION_ERROR go under the document.
+    const problem = documentProblem(callFailure(error));
+    if (problem.place === 'document') this.serverError.set(problem.message);
+    else this.generalError.set(problem.message);
     focusFirstProblem(this.host, this.injector, GENERAL_ERROR_ID);
   }
 
@@ -231,8 +271,8 @@ export class DocumentFormComponent implements OnInit {
   private async concurrent(): Promise<void> {
     const ref = openConcurrentModificationDialog(this.dialog, { backLabel: 'Cerrar' });
     const choice = await firstValueFrom(ref.afterClosed());
-    if (!this.destroyed && choice === 'reload') {
-      await this.load();
+    if (!this.destroyRef.destroyed && choice === 'reload') {
+      this.load();
     }
   }
 
@@ -240,52 +280,11 @@ export class DocumentFormComponent implements OnInit {
     await this.router.navigate(['/admin/guests', this.guestId]);
   }
 
-  /** Loads the guest with its current `version` and starts the form from its document. */
-  private async load(): Promise<void> {
-    const request = ++this.request;
-    const refreshing = this.state().kind === 'ready';
-    this.refreshing.set(refreshing);
-    const isRetry = this.state().kind === 'error';
-    this.retrying.set(isRetry);
-    if (!isRetry && !refreshing) this.state.set({ kind: 'loading' });
+  /** Reads the guest again with its current `version`; what the BFF refused before is forgotten. */
+  private load(): void {
     this.submitted.set(false);
     this.serverError.set(null);
     this.generalError.set(null);
-    try {
-      const guest = await firstValueFrom(this.guests.get(this.guestId));
-      if (!this.isCurrent(request)) return;
-      this.refreshError.set(null);
-      this.who.set(guestName(guest));
-      if (guest.status !== 'PENDING_ACTIVATION') {
-        this.loaded.set(null);
-        this.state.set({ kind: 'locked' });
-        return;
-      }
-      this.loaded.set(guest);
-      this.documentType.set(guest.documentType);
-      this.documentNumber.set(guest.documentNumber);
-      this.state.set({ kind: 'ready' });
-    } catch (error: unknown) {
-      if (this.isCurrent(request)) this.failLoad(error, refreshing);
-    } finally {
-      if (this.isCurrent(request)) this.endLoad();
-    }
-  }
-
-  private isCurrent(request: number): boolean {
-    return !this.destroyed && request === this.request;
-  }
-
-  /** A failed refresh keeps the form and says so; any other failure replaces it. */
-  private failLoad(error: unknown, refreshing: boolean): void {
-    const { message } = toBffErrorWithServerMessage(error);
-    const notFound = error instanceof HttpErrorResponse && error.status === 404;
-    if (refreshing && !notFound) this.refreshError.set(message);
-    else this.state.set(notFound ? { kind: 'not-found' } : { kind: 'error', message });
-  }
-
-  private endLoad(): void {
-    this.retrying.set(false);
-    this.refreshing.set(false);
+    this.content.reload();
   }
 }

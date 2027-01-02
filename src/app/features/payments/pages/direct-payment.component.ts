@@ -1,3 +1,7 @@
+import { ChangesNoticeComponent } from '@shared/ui/changes-notice/changes-notice.component';
+import { watchChanges } from '@core/changes/change-resources.service';
+import { ProofsEditor } from '@shared/payments/proofs-editor';
+import { LatestRequest } from '@shared/data/latest-request';
 import { ProofKindChoiceComponent } from '@shared/payments/proof-kind-choice.component';
 import { ProofAmountFieldComponent } from '@shared/payments/proof-amount-field.component';
 import { ProofMethodFieldComponent } from '@shared/payments/proof-method-field.component';
@@ -16,17 +20,12 @@ import {
 } from '@angular/core';
 import { MatDialog } from '@angular/material/dialog';
 import { ActivatedRoute, Router, RouterLink, UrlTree } from '@angular/router';
-import { firstValueFrom } from 'rxjs';
-import { AdminGuestsService, GuestSummary } from '@core/api/clients/admin-guests.service';
-import {
-  AdminPaymentsService,
-  DirectPayment,
-  PayablePeriod,
-  ProofKind,
-} from '../data/admin-payments.service';
+import { rxResource } from '@angular/core/rxjs-interop';
+import { catchError, firstValueFrom, of, tap } from 'rxjs';
+import { AdminGuestsService } from '@core/api/clients/admin-guests.service';
+import type { GuestDetail } from '@core/api/clients/admin-guests.service';
+import { AdminPaymentsService, DirectPayment, PayablePeriod } from '../data/admin-payments.service';
 import { toBffErrorWithServerMessage } from '@core/http/bff-error';
-import { FieldErrors } from '@shared/forms/field-errors';
-import { ProofDrafts } from '@shared/payments/proof-drafts';
 import { proofField, serializeProofs } from '@shared/payments/proof-fields';
 import { focusFirstProblem } from '@shared/forms/form-feedback';
 import { balanceOf, formatMoney, periodLabel } from '@shared/payments/payment-format';
@@ -38,101 +37,46 @@ import { PageHeaderComponent } from '@shared/ui/page-header/page-header.componen
 import { FileFieldComponent } from '@shared/ui/file-field/file-field.component';
 import { PageNoticeComponent } from '@shared/ui/page-notice/page-notice.component';
 import { SearchFieldComponent } from '@shared/ui/search-field/search-field.component';
-import { payingNote, payingTiles, receivedNotice } from '../model/direct-payment';
+import {
+  FUTURE_DATE_TEXT,
+  GUEST_TEXT,
+  guestLabel,
+  guestText,
+  LoadState,
+  NOTICES,
+  optionOf,
+  PAYABLE,
+  payingNote,
+  payingTiles,
+  PeriodOption,
+  PROOF_LIMIT_TEXT,
+  receivedNotice,
+  todayInLima,
+} from '../model/direct-payment';
 import { openPaymentNoticeDialog } from '@shared/payments/payment-notice-dialog.component';
 import { FieldControlDirective } from '@shared/ui/form-field/field-control.directive';
 import { FormFieldComponent } from '@shared/ui/form-field/form-field.component';
 import { ToastService } from '@shared/ui/toast/toast.service';
 
-/** Texts of A5.1 in the SRS (Textos de validación). */
-export const GUEST_TEXT = 'Elige un huésped';
-export const FUTURE_DATE_TEXT = 'La fecha no puede ser posterior a hoy';
-export const PROOF_LIMIT_TEXT = `Hasta ${String(MAX_PROOFS)} comprobantes por pago.`;
 const GENERAL_ERROR_ID = 'direct-payment-error';
 /** How many guests the picker lists at once, before narrowing them with «Huésped». */
 const GUESTS_SHOWN = 6;
-
-/** The 409 conflicts the SRS shows as a modal, with the BFF's own message (QP-UI-17). */
-const NOTICE_TITLES: Readonly<Partial<Record<string, string>>> = {
-  GUEST_NOT_ACTIVE: 'El huésped no está activo',
-  PAYMENT_ALREADY_EXISTS_FOR_PERIOD: 'Ya hay un pago aprobado',
-  VOUCHER_ALREADY_EXISTS: 'Este período ya tiene un pago',
-};
-
-/** Only periods and stays without any payment take a direct one (TAR-239). */
-const PAYABLE: ReadonlySet<PayablePeriod['status']> = new Set(['UNPAID', 'OVERDUE']);
-
-const TYPE_LABELS: Readonly<Record<GuestSummary['type'], string>> = {
-  CONTRACT: 'Con contrato',
-  TEMPORARY: 'Temporal',
-};
-
-interface GuestLike {
-  readonly name: string | null;
-  readonly documentNumber: string;
-  readonly type: GuestSummary['type'];
-}
-
-/** The name of a guest, which links to its detail (A3.2), and the rest of its label. */
-interface GuestText {
-  readonly name: string;
-  readonly detail: string;
-}
-
-function guestText(guest: GuestLike): GuestText {
-  return {
-    name: guest.name ?? 'Sin nombre aún',
-    detail: `${guest.documentNumber} · ${TYPE_LABELS[guest.type]}`,
-  };
-}
-
-function guestLabel(guest: GuestLike): string {
-  const { name, detail } = guestText(guest);
-  return `${name} · ${detail}`;
-}
-
-/** The value of a period in the select; a month and a stay id never collide. */
-function periodKey(item: PayablePeriod): string | null {
-  if (item.period !== null) return `p:${item.period}`;
-  return item.stayId !== null ? `id:${item.stayId}` : null;
-}
-
-interface PeriodOption {
-  readonly key: string;
-  readonly label: string;
-  readonly item: PayablePeriod;
-}
-
-function optionOf(item: PayablePeriod): PeriodOption | null {
-  const key = periodKey(item);
-  if (key === null) return null;
-  const overdue = item.status === 'OVERDUE' ? ' · Atrasado' : '';
-  return {
-    key,
-    label: `${periodLabel(item)}${overdue} · Por pagar ${formatMoney(item.amountDue)}`,
-    item,
-  };
-}
-
-/** Today in the time of the residence, as yyyy-mm-dd. */
-function todayInLima(): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima' }).format(new Date());
-}
-
-type LoadState =
-  | { readonly kind: 'idle' }
-  | { readonly kind: 'loading' }
-  | { readonly kind: 'ready' }
-  | { readonly kind: 'error'; readonly message: string };
 
 /**
  * A5.1 (CU-14, RN-22, RN-23): a payment the administration received, with one or more proofs
  * (vouchers or cash), registered and approved at once. The guest comes chosen when the page opens
  * with `?guestId=` (A3.2, A4.2); otherwise it is chosen here. Ids are opaque and travel as they came.
  */
+/** Which guest the periods are asked for, and which time. */
+interface PeriodsAsk {
+  readonly id: string;
+  readonly round: number;
+}
+
 @Component({
   selector: 'app-direct-payment',
   imports: [
+    ChangesNoticeComponent,
     ProofKindChoiceComponent,
     ProofAmountFieldComponent,
     ProofMethodFieldComponent,
@@ -161,8 +105,10 @@ export class DirectPaymentComponent {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly injector = inject(Injector);
 
-  private readonly proofDrafts = new ProofDrafts();
-  private readonly fieldErrors = new FieldErrors();
+  /** The rows of proofs and the errors of the server for them, shared with the other payment page. */
+  protected readonly editor = new ProofsEditor(() => this.submitted());
+  private readonly proofDrafts = this.editor.drafts;
+  private readonly fieldErrors = this.editor.errors;
 
   protected readonly maxProofs = MAX_PROOFS;
   protected readonly proofLimitText = PROOF_LIMIT_TEXT;
@@ -172,7 +118,6 @@ export class DirectPaymentComponent {
 
   /** The guest that came in the address, or null when it is chosen on this page. */
   protected readonly preselected: string | null;
-  protected readonly preselectedGuest = signal<GuestText | null>(null);
   protected readonly guestOptions = signal<
     readonly { id: string; label: string; name: string; detail: string }[]
   >([]);
@@ -280,13 +225,85 @@ export class DirectPaymentComponent {
   });
   protected readonly atProofLimit = this.proofDrafts.atLimit;
 
-  // Moves with every load of the periods, so a late answer for a previous guest is ignored.
-  private periodsRequest = 0;
-  private guestsRequest = 0;
+  private readonly destroyRef = inject(DestroyRef);
+  // The list of guests is read by pages with a cursor («Mostrar más»): it keeps its own count of
+  // the read that still counts (D-94, the exception of the paged lists).
+  private readonly guestsRequest = new LatestRequest();
+
+  /** The name of the guest that came preselected (A3.2, A4.2): only a help, its periods say if it exists. */
+  private readonly preselectedRead = rxResource<GuestDetail, string | undefined>({
+    params: () => this.preselected ?? undefined,
+    stream: ({ params: id }) => this.guests.get(id),
+  });
+  protected readonly preselectedGuest = computed(() =>
+    this.preselectedRead.hasValue() ? guestText(this.preselectedRead.value()) : null,
+  );
+
+  /** Moves with every ask of the periods: each one starts afresh, even for the same guest. */
+  private readonly periodsRound = signal(0);
+  /**
+   * The periods the chosen guest can pay, read again for another guest or when asked; the answer
+   * for a guest left behind is cancelled with it. The answer fills the periods and their state.
+   */
+  private readonly periodsRead = rxResource<unknown, PeriodsAsk | undefined>({
+    params: () => {
+      const id = this.guestId();
+      return id === '' ? undefined : { id, round: this.periodsRound() };
+    },
+    stream: ({ params: { id } }) =>
+      this.payments.payablePeriods(id).pipe(
+        tap((periods) => {
+          this.periods.set(periods);
+          if (!this.options().some((option) => option.key === this.periodChoice())) {
+            this.periodChoice.set('');
+          }
+          this.periodsState.set({ kind: 'ready' });
+          this.periodsRetrying.set(false);
+        }),
+        catchError((error: unknown) => {
+          this.periodChoice.set('');
+          this.periodsState.set({
+            kind: 'error',
+            message: toBffErrorWithServerMessage(error).message,
+          });
+          this.periodsRetrying.set(false);
+          return of(null);
+        }),
+      ),
+  });
   private failedGuestsAfter: string | undefined;
-  private destroyed = false;
   /** Where to go back when the guest came preselected (A3.2, A4.2); A5 otherwise. */
   private readonly origin: UrlTree | null;
+
+  private readonly pickerLoading = signal(false);
+  protected readonly changesStarted = watchChanges({
+    keys: () => [...(this.guestId() ? [`admin.guest:${this.guestId()}` as const] : [])],
+    reload: () => {
+      this.loadPeriods();
+    },
+    busy: () => this.periodsRead.isLoading(),
+    defer: () =>
+      this.periodChoice() !== '' ||
+      this.proofs().some(
+        (proof) =>
+          proof.amount !== '' ||
+          proof.file !== null ||
+          proof.method !== '' ||
+          proof.kind === 'CASH',
+      ),
+    stale: () => {
+      this.changesStale.set(true);
+    },
+  });
+
+  protected readonly changesStale = signal(false);
+  protected readonly pickerChangesStarted = watchChanges({
+    keys: () => (this.preselected === null ? ['admin.guests'] : []),
+    reload: () => {
+      void this.loadGuests(undefined, true);
+    },
+    busy: this.pickerLoading,
+  });
 
   constructor() {
     const route = inject(ActivatedRoute);
@@ -296,15 +313,11 @@ export class DirectPaymentComponent {
       this.preselected !== null
         ? (this.router.currentNavigation()?.previousNavigation?.finalUrl ?? null)
         : null;
-    inject(DestroyRef).onDestroy(() => {
-      this.destroyed = true;
-    });
     if (this.preselected === null) {
       void this.loadGuests();
     } else {
       this.guestId.set(this.preselected);
-      void this.loadPreselected(this.preselected);
-      void this.loadPeriods(this.preselected);
+      this.loadPeriods();
     }
   }
 
@@ -314,7 +327,12 @@ export class DirectPaymentComponent {
 
   protected moreGuests(): void {
     const cursor = this.guestsCursor();
-    if (cursor !== null && this.guestsState().kind !== 'loading' && !this.guestsRetrying())
+    if (
+      !this.pickerLoading() &&
+      cursor !== null &&
+      this.guestsState().kind !== 'loading' &&
+      !this.guestsRetrying()
+    )
       void this.loadGuests(cursor);
   }
 
@@ -325,7 +343,8 @@ export class DirectPaymentComponent {
 
   protected retryPeriods(): void {
     if (this.periodsRetrying() || this.periodsState().kind === 'loading') return;
-    void this.loadPeriods(this.guestId());
+    if (this.periodsRead.isLoading()) return;
+    this.loadPeriods();
   }
 
   protected pickGuest(id: string): void {
@@ -345,11 +364,10 @@ export class DirectPaymentComponent {
     this.periodChoice.set('');
     this.clearServer('guestId', 'period');
     if (id === '') {
-      this.periodsRequest++;
       this.periods.set([]);
       this.periodsState.set({ kind: 'idle' });
     } else {
-      void this.loadPeriods(id);
+      this.loadPeriods();
     }
   }
 
@@ -361,48 +379,6 @@ export class DirectPaymentComponent {
   protected typedDate(target: EventTarget | null): void {
     this.receivedOn.set(target instanceof HTMLInputElement ? target.value : '');
     this.clearServer('receivedOn');
-  }
-
-  protected kindOf(index: number, kind: ProofKind): void {
-    this.proofDrafts.update(index, { kind });
-    this.clearServer(`proofs[${String(index)}].file`);
-  }
-
-  protected typedAmount(index: number, amount: string): void {
-    this.proofDrafts.update(index, {
-      amount,
-    });
-    this.clearServer(`proofs[${String(index)}].amount`, 'proofs');
-  }
-
-  protected typedMethod(index: number, value: string): void {
-    this.proofDrafts.update(index, { method: value });
-  }
-
-  protected picked(index: number, chosen: File | null): void {
-    this.proofDrafts.chooseFile(index, chosen);
-    this.clearServer(`proofs[${String(index)}].file`);
-  }
-
-  protected addProof(): void {
-    if (this.proofDrafts.add()) this.clearServer('proofs');
-  }
-
-  /** Server errors of a proof point to it by position, so they no longer hold once one is removed. */
-  protected removeProof(index: number): void {
-    if (this.proofDrafts.remove(index)) this.fieldErrors.clearPrefix('proofs');
-  }
-
-  protected amountError(index: number): string | null {
-    const server = this.serverErrors()[`proofs[${String(index)}].amount`];
-    if (server) return server;
-    return this.proofDrafts.amountError(index, this.submitted());
-  }
-
-  protected fileError(index: number): string | null {
-    const server = this.serverErrors()[`proofs[${String(index)}].file`];
-    if (server) return server;
-    return this.proofDrafts.fileError(index, this.submitted());
   }
 
   protected async submit(event: Event): Promise<void> {
@@ -421,12 +397,12 @@ export class DirectPaymentComponent {
     try {
       await firstValueFrom(this.payments.createDirect(request.payment, request.files));
     } catch (error: unknown) {
-      if (!this.destroyed) await this.failed(error);
+      if (!this.destroyRef.destroyed) await this.failed(error);
       return;
     } finally {
-      if (!this.destroyed) this.busy.set(false);
+      if (!this.destroyRef.destroyed) this.busy.set(false);
     }
-    if (this.destroyed) return;
+    if (this.destroyRef.destroyed) return;
     this.toasts.show(`Pago de ${label} registrado y aprobado.`);
     await this.leave();
   }
@@ -436,7 +412,8 @@ export class DirectPaymentComponent {
     const item = this.selected();
     const proofs = this.proofs();
     const fieldProblem = proofs.some(
-      (_, index) => this.amountError(index) !== null || this.fileError(index) !== null,
+      (_, index) =>
+        this.editor.amountError(index) !== null || this.editor.fileError(index) !== null,
     );
     if (
       item === null ||
@@ -464,16 +441,16 @@ export class DirectPaymentComponent {
 
   private async failed(error: unknown): Promise<void> {
     const { code, message, field } = toBffErrorWithServerMessage(error);
-    const title = NOTICE_TITLES[code];
-    if (title) {
+    const notice = NOTICES[code];
+    if (notice) {
       const ref = openPaymentNoticeDialog(this.dialog, {
-        title,
-        message,
+        title: notice.title,
+        message: notice.text,
         actions: [{ label: 'Entendido', value: 'ok' }],
       });
       await firstValueFrom(ref.afterClosed());
       // What the guest can pay changed: show it as it is now.
-      if (!this.destroyed) await this.loadPeriods(this.guestId());
+      if (!this.destroyRef.destroyed) this.loadPeriods();
       return;
     }
     const notFound = error instanceof HttpErrorResponse && error.status === 404;
@@ -504,70 +481,58 @@ export class DirectPaymentComponent {
     await this.router.navigateByUrl(this.origin ?? '/admin/payments');
   }
 
-  private async loadGuests(after?: string): Promise<void> {
-    const request = ++this.guestsRequest;
+  private async loadGuests(after?: string, preserve = false): Promise<void> {
+    const chosen = this.chosenGuest();
+    if (after === undefined) this.guestsCursor.set(null);
+    this.pickerLoading.set(true);
+    const request = this.guestsRequest.begin();
     const isRetry = this.guestsState().kind === 'error';
     this.guestsRetrying.set(isRetry);
-    if (!isRetry) this.guestsState.set({ kind: 'loading' });
+    if (!isRetry && !preserve) this.guestsState.set({ kind: 'loading' });
     try {
       const page = await firstValueFrom(this.guests.list(after));
-      if (this.destroyed || request !== this.guestsRequest) return;
+      if (!this.guestsRequest.isCurrent(request)) return;
       const options = page.content.map((guest) => ({
         id: guest.id,
         label: guestLabel(guest),
         name: guestText(guest).name,
         detail: guestText(guest).detail,
       }));
+      const keepChosen =
+        preserve && chosen !== null && !options.some((option) => option.id === chosen.id);
+      const firstPage = keepChosen ? [chosen, ...options] : options;
       this.guestOptions.update((current) =>
-        after === undefined ? options : [...current, ...options],
+        after === undefined ? firstPage : [...current, ...options],
       );
       this.guestsCursor.set(page.nextCursor);
       this.failedGuestsAfter = undefined;
       this.guestsState.set({ kind: 'ready' });
     } catch (error: unknown) {
-      if (this.destroyed || request !== this.guestsRequest) return;
+      if (!this.guestsRequest.isCurrent(request)) return;
       this.failedGuestsAfter = after;
       this.guestsState.set({ kind: 'error', message: toBffErrorWithServerMessage(error).message });
     } finally {
-      if (!this.destroyed && request === this.guestsRequest) this.guestsRetrying.set(false);
+      if (this.guestsRequest.isCurrent(request)) {
+        this.guestsRetrying.set(false);
+        this.pickerLoading.set(false);
+      }
     }
   }
 
-  private async loadPreselected(id: string): Promise<void> {
-    try {
-      const guest = await firstValueFrom(this.guests.get(id));
-      if (this.destroyed) return;
-      this.preselectedGuest.set(guestText(guest));
-    } catch {
-      // The periods say whether the guest exists; the label is only a help.
-      if (!this.destroyed) this.preselectedGuest.set(null);
-    }
-  }
-
-  private async loadPeriods(guestId: string): Promise<void> {
-    const request = ++this.periodsRequest;
+  /** Asks the periods of the guest chosen afresh: empty and loading, or the error while retrying. */
+  private loadPeriods(): void {
     this.periods.set([]);
     const isRetry = this.periodsState().kind === 'error';
     this.periodsRetrying.set(isRetry);
     if (!isRetry) this.periodsState.set({ kind: 'loading' });
-    try {
-      const periods = await firstValueFrom(this.payments.payablePeriods(guestId));
-      if (this.destroyed || request !== this.periodsRequest) return;
-      this.periods.set(periods);
-      if (!this.options().some((option) => option.key === this.periodChoice())) {
-        this.periodChoice.set('');
-      }
-      this.periodsState.set({ kind: 'ready' });
-    } catch (error: unknown) {
-      if (this.destroyed || request !== this.periodsRequest) return;
-      this.periodChoice.set('');
-      this.periodsState.set({ kind: 'error', message: toBffErrorWithServerMessage(error).message });
-    } finally {
-      if (!this.destroyed && request === this.periodsRequest) this.periodsRetrying.set(false);
-    }
+    this.periodsRound.update((round) => round + 1);
   }
 
   private clearServer(...fields: string[]): void {
     this.fieldErrors.clear(...fields);
+  }
+  protected reloadChanges(): void {
+    this.changesStale.set(false);
+    this.loadPeriods();
   }
 }

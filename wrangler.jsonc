@@ -1,0 +1,24 @@
+// TAR-390: the front on Cloudflare Workers. Deploy: npx wrangler@4.177.0 deploy [--env production].
+// EDGE_SHARED_SECRET is a Worker secret (wrangler secret put), never in this file. The custom domain
+// is attached at cutover, not here.
+{
+  "name": "quipu-dev",
+  "main": "worker/edge.mjs",
+  "compatibility_date": "2026-12-31",
+  "assets": {
+    "directory": "dist/quipu-app-angweb/browser",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/bff", "/bff/*"],
+  },
+  "observability": { "enabled": true },
+  // Only its own domain serves it: no workers.dev address.
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": { "BFF_ORIGIN": "https://quipu-api-dev.onrender.com" },
+  "env": {
+    "production": {
+      "name": "quipu",
+      "vars": { "BFF_ORIGIN": "https://quipu-api.onrender.com" },
+    },
+  },
+}

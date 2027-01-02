@@ -28,7 +28,7 @@ export const CONTRACT_IDS = {
 /** How long the access of the guest pending activation still lasts when the data is seeded. */
 const PENDING_ACCESS_MINUTES = 18;
 
-function environment(id: string, code: string, type: Environment['type']): Environment {
+export function environment(id: string, code: string, type: Environment['type']): Environment {
   return {
     id,
     code,
@@ -63,19 +63,32 @@ export function seedEnvironments(): Environment[] {
 type GuestFields = Pick<GuestRecord, 'id' | 'documentType' | 'documentNumber' | 'name' | 'type'> &
   Partial<GuestRecord>;
 
-function guest(fields: GuestFields): GuestRecord {
+export function guest(fields: GuestFields): GuestRecord {
   return {
     version: 1,
     status: 'ACTIVE',
     phone: null,
-    contactEmail: null,
-    accountEmail: null,
+    email: null,
     hasLoginAccess: true,
     accessExpiresAt: null,
     deactivatedAt: null,
     documentCount: 1,
     ...fields,
   };
+}
+
+/** O1 to O3: has chosen its password; nothing else is done yet, not even its name. */
+function startingGuest(): GuestRecord {
+  return guest({
+    id: GUEST_IDS.starting,
+    documentType: 'DNI',
+    documentNumber: '70000014',
+    name: null,
+    type: 'CONTRACT',
+    status: 'ONBOARDING',
+    documentCount: 0,
+    onboardingProgress: 'PASSWORD_SET',
+  });
 }
 
 function contractGuests(): GuestRecord[] {
@@ -87,8 +100,7 @@ function contractGuests(): GuestRecord[] {
       name: 'Luis Alberto Huamán Ccori',
       type: 'CONTRACT',
       phone: '987 654 321',
-      contactEmail: 'luis.huaman@example.com',
-      accountEmail: 'luis.huaman@example.com',
+      email: 'luis.huaman@example.com',
       documentCount: 2,
       emergencyContact: { name: 'Rosa Ccori', relationship: 'madre', phone: '984 112 233' },
     }),
@@ -99,7 +111,7 @@ function contractGuests(): GuestRecord[] {
       name: 'María Fernanda Ccahuana Rojas',
       type: 'CONTRACT',
       phone: '976 543 210',
-      contactEmail: 'maria.ccahuana@example.com',
+      email: 'maria.ccahuana@example.com',
     }),
     guest({
       id: GUEST_IDS.pending,
@@ -124,6 +136,7 @@ function contractGuests(): GuestRecord[] {
       documentCount: 0,
       onboardingProgress: 'PERSONAL_DATA_SAVED',
     }),
+    startingGuest(),
     ...detailContractGuests(),
   ];
 }
@@ -138,7 +151,7 @@ function detailContractGuests(): GuestRecord[] {
       name: 'Carmen Rosa Quispe Huamán',
       type: 'CONTRACT',
       phone: '910 987 654',
-      contactEmail: 'carmen.quispe@example.com',
+      email: 'carmen.quispe@example.com',
     }),
     guest({
       id: GUEST_IDS.upToDate,
@@ -184,7 +197,7 @@ function temporaryGuests(): GuestRecord[] {
       name: 'Ana Lucía Torres Vela',
       type: 'TEMPORARY',
       phone: '965 432 109',
-      accountEmail: 'ana.torres@example.com',
+      email: 'ana.torres@example.com',
     }),
     guest({
       id: GUEST_IDS.jorge,

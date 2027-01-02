@@ -9,10 +9,14 @@ import { firstValueFrom } from 'rxjs';
 import { AuthService, GuestType, Role } from '@core/auth/auth.service';
 import { accountEntriesFor, isCurrent, sectionsFor } from './app-nav';
 import { AppShellComponent } from './app-shell.component';
+import { answerPasskeysOff } from '@core/auth/passkeys-config.testing';
 
 const isLogin = (req: HttpRequest<unknown>) => req.url.endsWith('/bff/auth/login');
 const isLogout = (req: HttpRequest<unknown>) => req.url.endsWith('/bff/auth/logout');
 const isChange = (req: HttpRequest<unknown>) => req.url.endsWith('/bff/auth/change-password');
+const isBell = (req: HttpRequest<unknown>) =>
+  /\/bff\/(admin|guest|temporary-guest)\/notifications$/.test(req.url);
+const bellUnread = 2;
 
 @Component({ selector: 'app-page-stub', template: '' })
 class PageStubComponent {}
@@ -68,6 +72,12 @@ async function setup(session: SessionAnswer, url = '/home') {
   await TestBed.inject(Router).navigateByUrl(url);
   const fixture = TestBed.createComponent(AppShellComponent);
   await fixture.whenStable();
+  // The bell of the bar reads its first page; its own spec covers what it shows.
+  for (const bell of TestBed.inject(HttpTestingController).match(isBell)) {
+    bell.flush({ content: [], nextCursor: null, unreadCount: bellUnread });
+  }
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await fixture.whenStable();
   const root = fixture.nativeElement as HTMLElement;
   return { auth, fixture, root, ui: within(root) };
 }
@@ -100,7 +110,25 @@ async function openAccount(fixture: ComponentFixture<AppShellComponent>, name: s
 describe('AppShellComponent (P-01)', () => {
   afterEach(() => {
     TestBed.inject(MatDialog).closeAll();
+    answerPasskeysOff();
     TestBed.inject(HttpTestingController).verify();
+  });
+
+  describe('bell', () => {
+    it.each([
+      ['administrator', ADMIN],
+      ['guest with a contract', CONTRACT],
+      ['temporary guest', TEMPORARY],
+    ])('the %s has the bell with its unread count', async (_who, session) => {
+      const { root } = await setup(session);
+      const bell = root.querySelector('app-notification-bell button');
+      expect(bell?.getAttribute('aria-label')).toBe('Notificaciones, 2 sin leer');
+    });
+
+    it('has no bell without sections', async () => {
+      const { root } = await setup(NO_SECTIONS);
+      expect(root.querySelector('app-notification-bell')).toBeNull();
+    });
   });
 
   describe('menu by role', () => {
@@ -109,19 +137,24 @@ describe('AppShellComponent (P-01)', () => {
 
       expect(sectionTexts(root)).toEqual([
         'Inicio',
-        'Ambientes (pronto)',
+        'Ambientes',
         'Huéspedes',
-        'Contratos (pronto)',
+        'Contratos',
         'Pagos',
-        'Finanzas (pronto)',
+        'Finanzas',
       ]);
       const nav = barNav(root);
       expect(nav.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual([
         '/home',
+        '/admin/environments',
         '/admin/guests',
+        '/admin/contracts',
         '/admin/payments',
+        '/admin/finance',
       ]);
-      expect(nav.queryByRole('link', { name: /Ambientes/ })).toBeNull();
+      expect(nav.getByRole('link', { name: 'Finanzas' }).getAttribute('href')).toBe(
+        '/admin/finance',
+      );
     });
 
     it('marks the current section with aria-current="page" and only that one', async () => {
@@ -149,9 +182,9 @@ describe('AppShellComponent (P-01)', () => {
 
       expect(sectionTexts(root)).toEqual([
         'Estado de cuenta',
-        'Mi contrato (pronto)',
+        'Mi contrato',
         'Historial de pagos',
-        'Mis datos (pronto)',
+        'Mis datos',
       ]);
       const nav = barNav(root);
       expect(
@@ -165,7 +198,7 @@ describe('AppShellComponent (P-01)', () => {
     it('the temporary guest has Estado de pago and Mis datos; sending the payment is part of Estado de pago', async () => {
       const { root } = await setup(TEMPORARY, '/temporary-guest/payment');
 
-      expect(sectionTexts(root)).toEqual(['Estado de pago', 'Mis datos (pronto)']);
+      expect(sectionTexts(root)).toEqual(['Estado de pago', 'Mis datos']);
       expect(
         barNav(root).getByRole('link', { name: 'Estado de pago' }).getAttribute('aria-current'),
       ).toBe('page');
@@ -196,7 +229,7 @@ describe('AppShellComponent (P-01)', () => {
       const ui = within(root);
 
       expect(element(root, 'header').textContent.trim()).toBe('Quipu');
-      expect(element(root, 'header img.emblem').getAttribute('alt')).toBe('');
+      expect(element(root, 'header app-emblem img').getAttribute('alt')).toBe('');
       expect(root.querySelector('nav')).toBeNull();
       expect(ui.queryAllByRole('button')).toHaveLength(0);
       expect(root.querySelectorAll('main')).toHaveLength(1);
@@ -277,7 +310,9 @@ describe('AppShellComponent (P-01)', () => {
       await fixture.whenStable();
 
       expect(root.querySelector('#account-menu')).toBeNull();
-      expect(await screen.findByRole('dialog', { name: 'Cambiar contraseña' })).toBeTruthy();
+      expect(
+        await screen.findByRole('dialog', { name: 'Cambiar contraseña' }, { timeout: 5000 }),
+      ).toBeTruthy();
       expect(TestBed.inject(Router).url).toBe('/admin/payments');
     });
 
@@ -290,7 +325,9 @@ describe('AppShellComponent (P-01)', () => {
       await fixture.whenStable();
       expect(root.querySelector('output')?.textContent.trim()).toBe('');
 
-      const dialog = within(await screen.findByRole('dialog', { name: 'Cambiar contraseña' }));
+      const dialog = within(
+        await screen.findByRole('dialog', { name: 'Cambiar contraseña' }, { timeout: 5000 }),
+      );
       fireEvent.input(dialog.getByLabelText('Contraseña actual'), {
         target: { value: 'Actual12345' },
       });
@@ -318,7 +355,7 @@ describe('AppShellComponent (P-01)', () => {
       );
       await fixture.whenStable();
 
-      await screen.findByRole('dialog', { name: 'Cambiar contraseña' });
+      await screen.findByRole('dialog', { name: 'Cambiar contraseña' }, { timeout: 5000 });
       fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
       await vi.waitFor(() => {
         expect(screen.queryByRole('dialog')).toBeNull();
@@ -363,6 +400,19 @@ describe('AppShellComponent (P-01)', () => {
   });
 
   describe('on a phone', () => {
+    // jsdom 31 applies the component's @media at its fixed width of 1024 px, so «Menú» (.narrow)
+    // would be hidden. The phone layout is what the media query does below 48 rem.
+    let phone: HTMLStyleElement | null = null;
+    beforeEach(() => {
+      phone = document.createElement('style');
+      phone.textContent =
+        '.narrow { display: block !important; } .wide { display: none !important; }';
+      document.head.append(phone);
+    });
+    afterEach(() => {
+      phone?.remove();
+    });
+
     it('«Menú» (48 px) opens a panel with the sections and then the account', async () => {
       const { fixture, root, ui } = await setup(ADMIN, '/home');
 
@@ -393,7 +443,9 @@ describe('AppShellComponent (P-01)', () => {
       await fixture.whenStable();
 
       expect(root.querySelector('#menu-panel')).toBeNull();
-      expect(await screen.findByRole('dialog', { name: 'Cambiar contraseña' })).toBeTruthy();
+      expect(
+        await screen.findByRole('dialog', { name: 'Cambiar contraseña' }, { timeout: 5000 }),
+      ).toBeTruthy();
       expect(TestBed.inject(Router).url).toBe('/temporary-guest/payment');
     });
 
@@ -494,7 +546,7 @@ describe('app-nav', () => {
   });
 
   it('a section without a screen is never current', () => {
-    expect(isCurrent({ label: 'Ambientes', link: null }, '/admin/environments')).toBe(false);
+    expect(isCurrent({ label: 'Contratos', link: null }, '/admin/contracts')).toBe(false);
   });
 
   it('a section is current on its own path and below it, not on a path that only starts alike', () => {

@@ -5,9 +5,13 @@ import { TestBed } from '@angular/core/testing';
 import { MATERIAL_ANIMATIONS } from '@angular/material/core';
 import { provideRouter, Router } from '@angular/router';
 import { fireEvent, within } from '@testing-library/dom';
-import { credentialsInterceptor } from '@core/interceptors/credentials.interceptor';
+import { credentialsInterceptor } from '@core/http/credentials.interceptor';
 import { AuthService, LOGIN_TIMING, LoginTiming } from '@core/auth/auth.service';
+import { PasskeysService } from '@core/auth/passkeys.service';
+import { WebAuthn } from '@core/auth/webauthn';
+import { of } from 'rxjs';
 import { LoginComponent } from './login.component';
+import { answerPasskeysOff } from '@core/auth/passkeys-config.testing';
 
 const isLogin = (req: HttpRequest<unknown>) => req.url.endsWith('/bff/auth/login');
 const ADMIN = { role: 'ADMIN', name: 'admin@example.test', mustChangePassword: false };
@@ -16,7 +20,7 @@ const ADMIN = { role: 'ADMIN', name: 'admin@example.test', mustChangePassword: f
 class HomeStubComponent {}
 
 /** `url`, when given, is where the page opens (its query is what the login reads). */
-async function setup(timing?: LoginTiming, url?: string) {
+async function setup(timing?: LoginTiming, url?: string, getPasskey?: WebAuthn['get']) {
   TestBed.configureTestingModule({
     providers: [
       provideRouter([
@@ -29,6 +33,18 @@ async function setup(timing?: LoginTiming, url?: string) {
       provideHttpClientTesting(),
       { provide: MATERIAL_ANIMATIONS, useValue: { animationsDisabled: true } },
       ...(timing ? [{ provide: LOGIN_TIMING, useValue: timing }] : []),
+      ...(getPasskey
+        ? [
+            {
+              provide: PasskeysService,
+              useValue: {
+                enabled: () => true,
+                beginLogin: () => of({ ceremonyId: 'ceremony', publicKey: {} }),
+              },
+            },
+            { provide: WebAuthn, useValue: { supported: () => true, get: getPasskey } },
+          ]
+        : []),
     ],
   });
   if (url) {
@@ -86,7 +102,27 @@ async function setup(timing?: LoginTiming, url?: string) {
 describe('LoginComponent', () => {
   afterEach(() => {
     vi.useRealTimers();
+    answerPasskeysOff();
     TestBed.inject(HttpTestingController).verify();
+  });
+
+  it('keeps the typed document and password when the passkey picker is cancelled', async () => {
+    const get = vi
+      .fn<WebAuthn['get']>()
+      .mockRejectedValue(new DOMException('Cancelled', 'NotAllowedError'));
+    const { fixture, ui, fillValid, submit, request } = await setup(undefined, undefined, get);
+    await fillValid();
+    fireEvent.click(ui.getByRole('button', { name: 'Entrar con passkey' }));
+    await fixture.whenStable();
+    expect(get).toHaveBeenCalledOnce();
+    expect(ui.getByRole('status').textContent).toContain('Puedes volver a intentar');
+    expect(ui.getByLabelText<HTMLInputElement>('Número de documento').value).toBe('12345678');
+    expect(ui.getByLabelText<HTMLInputElement>('Contraseña').value).toBe('secret-1');
+
+    await submit();
+    const passwordLogin = await request();
+    expect(passwordLogin.request.body).toMatchObject({ password: 'secret-1' });
+    passwordLogin.flush(ADMIN);
   });
 
   describe('form', () => {
@@ -321,6 +357,17 @@ describe('LoginComponent', () => {
           'No se pudo enviar el formulario. Recarga la página e inténtalo de nuevo.',
         ),
       ).toBeTruthy();
+    });
+
+    it('tells the person to wait when the server rate-limits the login, and keeps the form', async () => {
+      const { ui, failWith } = await setup();
+
+      await failWith(429, { code: 'RATE_LIMITED', message: 'x' });
+
+      expect(
+        await ui.findByText('Demasiados intentos, espera un momento antes de volver a intentar'),
+      ).toBeTruthy();
+      expect(ui.getByLabelText('Contraseña')).toBeTruthy();
     });
 
     it('hides the detail of a code it does not know', async () => {

@@ -1,3 +1,6 @@
+import { ChangesNoticeComponent } from '@shared/ui/changes-notice/changes-notice.component';
+import { watchChanges } from '@core/changes/change-resources.service';
+import { ResourceContent } from '@shared/data/resource-content';
 import { SkeletonContentDirective } from '@shared/ui/skeleton/skeleton-content.directive';
 import { SkeletonBlockComponent } from '@shared/ui/skeleton/skeleton-block.component';
 import { SkeletonFactsComponent } from '@shared/ui/skeleton/skeleton-facts.component';
@@ -13,12 +16,12 @@ import {
   Injector,
   signal,
 } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { rxResource, takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatDialog } from '@angular/material/dialog';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { firstValueFrom, Observable } from 'rxjs';
+import { firstValueFrom, Observable, tap } from 'rxjs';
 import { AdminPaymentsService } from '../data/admin-payments.service';
-import type { AdminProof, PaymentDetail, ProofEdit } from '../data/admin-payments.service';
+import type { PaymentDetail } from '../data/admin-payments.service';
 import { toBffErrorWithServerMessage } from '@core/http/bff-error';
 import { isConcurrentModification } from '@core/http/concurrent-modification';
 import { openConcurrentModificationDialog } from '@shared/concurrent-modification/concurrent-modification-dialog.component';
@@ -31,91 +34,30 @@ import { SkeletonComponent } from '@shared/ui/skeleton/skeleton.component';
 import { StatusBadgeComponent } from '@shared/ui/status-badge/status-badge.component';
 import { MAX_PROOFS } from '@shared/payments/proof-rules';
 import { isQueueView } from '../model/queue-views';
-import { AddedProof, openAddProofDialog } from '../components/add-proof-dialog.component';
-import {
-  openPaymentNoticeDialog,
-  PaymentNoticeAction,
-} from '@shared/payments/payment-notice-dialog.component';
+import { openAddProofDialog } from '../components/add-proof-dialog.component';
+import { openPaymentNoticeDialog } from '@shared/payments/payment-notice-dialog.component';
 import { openRejectDialog } from '../components/reject-dialog.component';
 import { ReviewAmountsComponent } from '../components/review-amounts.component';
 import type { TypedAmount } from '../components/review-amounts.component';
 import { ReviewProofsComponent } from '../components/review-proofs.component';
 import {
+  added,
+  amountTexts,
   approvedNotice,
   balanceNotice,
   decisionHelp,
+  kept,
+  LoadState,
   LOAD_ERROR_TEXT,
+  Notice,
+  NOTICES,
+  Outcome,
   payingFacts,
   proofEntries,
   resolvedText,
   verifiedTotal,
 } from '../model/payment-review';
 import { ToastService } from '@shared/ui/toast/toast.service';
-
-/** A payment gathers at most 5 proofs (RN-22, decided 2026-10-31). */
-
-type LoadState =
-  | { readonly kind: 'loading' }
-  | { readonly kind: 'ready' }
-  | { readonly kind: 'not-found' }
-  | { readonly kind: 'error'; readonly message: string };
-
-type Outcome = 'APPROVED' | 'REJECTED';
-
-interface Notice {
-  readonly title: string;
-  readonly actions: readonly PaymentNoticeAction[];
-}
-
-const BACK: PaymentNoticeAction = { label: 'Volver a Pagos', value: 'back' };
-const OK: PaymentNoticeAction = { label: 'Entendido', value: 'ok' };
-
-/** The conflicts the SRS shows as a modal, with the BFF's own message (QP-UI-17). */
-const NOTICES: Readonly<Partial<Record<string, Notice>>> = {
-  PAYMENT_ALREADY_RESOLVED: { title: 'Este pago ya se resolvió', actions: [BACK] },
-  PAYMENT_ALREADY_EXISTS_FOR_PERIOD: { title: 'Ya hay un pago aprobado', actions: [OK] },
-  PAYMENT_PERIOD_NOT_PAYABLE: {
-    title: 'Este mes ya no se cobra',
-    actions: [
-      { label: 'Rechazar con motivo', value: 'reject' },
-      { label: 'Cancelar', value: 'cancel' },
-    ],
-  },
-  PAYMENT_NOT_CORRECTABLE: { title: 'Este pago ya no se puede corregir', actions: [OK] },
-};
-
-/** The text of each verified amount, kept while the page reloads after adding a proof. */
-function amountTexts(
-  proofs: readonly AdminProof[],
-  current: Readonly<Record<string, string>>,
-): Record<string, string> {
-  return Object.fromEntries(
-    proofs.map((proof) => [
-      proof.id,
-      current[proof.id] ?? String(proof.verifiedAmount ?? proof.declaredAmount),
-    ]),
-  );
-}
-
-/** A proof that stays as it is in a correction (the contract replaces the whole set). */
-function kept(proof: AdminProof): ProofEdit {
-  const method = proof.method?.trim();
-  return {
-    id: proof.id,
-    kind: proof.kind,
-    amount: proof.declaredAmount,
-    ...(method ? { method } : {}),
-  };
-}
-
-function added(proof: AddedProof): ProofEdit {
-  const base: ProofEdit = { kind: proof.kind, amount: proof.amount };
-  return {
-    ...base,
-    ...(proof.method ? { method: proof.method } : {}),
-    ...(proof.file ? { fileIndex: 0 } : {}),
-  };
-}
 
 /**
  * A5.2 (CU-05, RN-16): the proofs of a payment with their declared and verified amounts, what is
@@ -125,6 +67,7 @@ function added(proof: AddedProof): ProofEdit {
 @Component({
   selector: 'app-payment-review',
   imports: [
+    ChangesNoticeComponent,
     SkeletonFieldsComponent,
     SkeletonFactsComponent,
     SkeletonBlockComponent,
@@ -152,13 +95,39 @@ export class PaymentReviewComponent {
 
   protected readonly maxProofs = MAX_PROOFS;
   protected readonly loadErrorText = LOAD_ERROR_TEXT;
-  protected readonly payment = signal<PaymentDetail | null>(null);
-  protected readonly state = signal<LoadState>({ kind: 'loading' });
+  private readonly amountsEdited = signal(false);
   protected readonly amounts = signal<Readonly<Record<string, string>>>({});
   protected readonly busy = signal(false);
-  protected readonly retrying = signal(false);
-  protected readonly refreshing = signal(false);
-  protected readonly refreshError = signal<string | null>(null);
+
+  private readonly currentId = signal('');
+  /** Whether the next answer keeps the amounts being typed (only after a correction). */
+  private keepDrafts = false;
+  /**
+   * The payment of the address, read again for another one (history, «Revisar el siguiente»); a
+   * late answer of the previous one is cancelled with it. Its answer sets the amounts to verify.
+   */
+  private readonly read = rxResource<PaymentDetail, string | undefined>({
+    params: () => this.currentId() || undefined,
+    stream: ({ params: id }) =>
+      this.payments.get(id).pipe(
+        tap((payment) => {
+          const keep = this.keepDrafts;
+          this.keepDrafts = false;
+          this.amounts.update((current) => amountTexts(payment.proofs, keep ? current : {}));
+        }),
+      ),
+  });
+  private readonly content = new ResourceContent(this.read, {
+    message: (error) => toBffErrorWithServerMessage(error).message,
+    identity: this.currentId,
+  });
+  protected readonly payment = this.content.data;
+  protected readonly retrying = this.content.retrying;
+  protected readonly refreshing = this.content.refreshing;
+  protected readonly refreshError = computed(() =>
+    this.content.refreshProblem() === null ? null : this.loadErrorText,
+  );
+  protected readonly state = computed<LoadState>(() => this.content.page());
   protected readonly blocked = computed(
     () => this.busy() || this.refreshing() || this.refreshError() !== null,
   );
@@ -166,7 +135,15 @@ export class PaymentReviewComponent {
   protected readonly outcome = signal<Outcome | null>(null);
   protected readonly noneLeft = signal(false);
 
-  protected readonly entries = computed(() => proofEntries(this.payment()?.proofs ?? []));
+  /** Voucher images that did not load, by URL: a fresh link gets another try. */
+  private readonly unloadable = signal<ReadonlySet<string>>(new Set());
+  protected readonly entries = computed(() =>
+    proofEntries(this.payment()?.proofs ?? []).map((entry) =>
+      entry.url !== null && this.unloadable().has(entry.url)
+        ? { ...entry, view: 'missing' as const }
+        : entry,
+    ),
+  );
   protected readonly facts = computed(() => {
     const payment = this.payment();
     return payment ? payingFacts(payment) : null;
@@ -233,18 +210,32 @@ export class PaymentReviewComponent {
       !this.unseenVoucher() &&
       this.rawBalance()?.kind !== 'short',
   );
+  protected markUnloadable(url: string): void {
+    this.unloadable.update((urls) => new Set(urls).add(url));
+  }
+
   protected readonly atProofLimit = computed(
     () => (this.payment()?.proofs.length ?? 0) >= MAX_PROOFS,
   );
 
   /** The view of A5 the payment was opened from, so "Volver a Pagos" returns to it. */
   protected readonly backQuery: Readonly<Record<string, string>>;
-  private currentId = '';
-  // Moves with every load, so a late answer for a previous payment is ignored.
-  private request = 0;
   // Moves each time another payment opens in this same component (history, "Revisar el siguiente"):
   // a write or a dialog of the previous payment must not act on the new one.
   private visit = 0;
+
+  protected readonly changesStale = signal(false);
+  protected readonly changesStarted = watchChanges({
+    keys: () => [`admin.payment:${this.currentId()}`],
+    reload: () => {
+      this.content.reload();
+    },
+    busy: () => this.read.isLoading() || this.busy(),
+    defer: () => this.amountsEdited() || this.dialog.openDialogs.length > 0,
+    stale: () => {
+      this.changesStale.set(true);
+    },
+  });
 
   constructor() {
     const route = inject(ActivatedRoute);
@@ -253,7 +244,6 @@ export class PaymentReviewComponent {
     // Leaving the page counts as another visit too: late answers of this one are ignored.
     inject(DestroyRef).onDestroy(() => {
       this.visit++;
-      this.request++;
     });
     route.paramMap.pipe(takeUntilDestroyed()).subscribe((params) => {
       this.visit++;
@@ -261,11 +251,15 @@ export class PaymentReviewComponent {
       this.outcome.set(null);
       this.noneLeft.set(false);
       this.actionError.set(null);
-      void this.load(params.get('id') ?? '');
+      this.amountsEdited.set(false);
+      this.changesStale.set(false);
+      this.amounts.set({});
+      this.currentId.set(params.get('id') ?? '');
     });
   }
 
   protected typed({ id, text }: TypedAmount): void {
+    this.amountsEdited.set(true);
     this.amounts.update((texts) => ({ ...texts, [id]: text }));
   }
 
@@ -332,10 +326,15 @@ export class PaymentReviewComponent {
     }
   }
 
+  protected reloadChanges(): void {
+    this.changesStale.set(false);
+    this.amountsEdited.set(false);
+    void this.refresh();
+  }
+
   protected retry(): void {
     if (this.retrying() || this.refreshing()) return;
-    this.retrying.set(true);
-    void this.load(this.currentId, true);
+    this.content.retry();
   }
 
   private async resolve(call: Observable<unknown>, outcome: Outcome): Promise<void> {
@@ -376,7 +375,7 @@ export class PaymentReviewComponent {
     const { code, message } = toBffErrorWithServerMessage(error);
     const notice = NOTICES[code];
     if (notice) {
-      return this.notice(code, notice, message);
+      return this.notice(code, notice);
     }
     const notFound = error instanceof HttpErrorResponse && error.status === 404;
     if (notFound || code === 'FILE_STORAGE_UNAVAILABLE') {
@@ -398,15 +397,19 @@ export class PaymentReviewComponent {
     const choice = await firstValueFrom(ref.afterClosed());
     if (visit !== this.visit) return;
     if (choice === 'reload') {
-      await this.load(this.currentId, true);
+      this.reload();
     } else if (choice === 'back') {
       await this.router.navigate(['/admin/payments'], { queryParams: this.backQuery });
     }
   }
 
-  private async notice(code: string, notice: Notice, message: string): Promise<void> {
+  private async notice(code: string, notice: Notice): Promise<void> {
     const visit = this.visit;
-    const ref = openPaymentNoticeDialog(this.dialog, { ...notice, message });
+    const ref = openPaymentNoticeDialog(this.dialog, {
+      title: notice.title,
+      message: notice.text,
+      actions: notice.actions,
+    });
     const choice = await firstValueFrom(ref.afterClosed());
     if (visit !== this.visit) return;
     if (choice === 'back') {
@@ -426,60 +429,17 @@ export class PaymentReviewComponent {
    * (`keepDrafts`); after a decision the amounts are the ones the BFF saved.
    */
   private async refresh(keepDrafts = false): Promise<void> {
-    const visit = this.visit;
-    this.busy.set(true);
-    try {
-      await this.load(this.currentId, true, keepDrafts);
-    } finally {
-      if (visit === this.visit) this.busy.set(false);
-    }
+    // `refreshing` blocks every write from now until the new detail arrives (see `blocked`).
+    this.reload(keepDrafts);
+    await Promise.resolve();
   }
 
-  /** Loads the payment; `quiet` keeps the page on screen while it reloads. */
-  private async load(id: string, quiet = false, keepDrafts = false): Promise<void> {
-    const request = ++this.request;
-    const refreshing = quiet && this.payment() !== null;
-    this.refreshing.set(refreshing);
-    this.currentId = id;
-    if (!quiet) {
-      this.refreshError.set(null);
-      this.retrying.set(false);
-      this.state.set({ kind: 'loading' });
-      this.payment.set(null);
-      this.amounts.set({});
-    }
-    try {
-      const payment = await firstValueFrom(this.payments.get(id));
-      if (request !== this.request) return;
-      this.amounts.update((current) => amountTexts(payment.proofs, keepDrafts ? current : {}));
-      this.payment.set(payment);
-      this.refreshError.set(null);
-      this.state.set({ kind: 'ready' });
-    } catch (error: unknown) {
-      if (request === this.request) this.failLoad(error, refreshing);
-    } finally {
-      if (request === this.request) this.endLoad();
-    }
-  }
-
-  /** A failed refresh keeps the page and says so; any other failure replaces it. */
-  private failLoad(error: unknown, refreshing: boolean): void {
-    const notFound = error instanceof HttpErrorResponse && error.status === 404;
-    if (refreshing && !notFound) {
-      this.refreshError.set(this.loadErrorText);
-      return;
-    }
-    this.payment.set(null);
-    this.state.set(
-      notFound
-        ? { kind: 'not-found' }
-        : { kind: 'error', message: toBffErrorWithServerMessage(error).message },
-    );
-  }
-
-  private endLoad(): void {
-    this.retrying.set(false);
-    this.refreshing.set(false);
+  /** Reads the payment again keeping the page on screen. */
+  private reload(keepDrafts = false): void {
+    this.changesStale.set(false);
+    if (!keepDrafts) this.amountsEdited.set(false);
+    this.keepDrafts = keepDrafts;
+    this.content.reload();
   }
 
   private focus(selector: string): void {

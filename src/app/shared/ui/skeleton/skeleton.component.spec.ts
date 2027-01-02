@@ -1,3 +1,4 @@
+import { pendingTimers } from './fake-timers.testing';
 import { Component, signal } from '@angular/core';
 import { render, screen } from '@testing-library/angular';
 import { SkeletonComponent, SKELETON_TIMING, SLOW_SERVER_NOTICE } from './skeleton.component';
@@ -32,18 +33,14 @@ describe('Skeleton loading region and patterns', () => {
   afterEach(() => {
     vi.useRealTimers();
   });
-  it('is busy immediately, delays the projected layout and hides decorative content', async () => {
+  it('is busy and shows the projected layout at once, hiding the decorative content', async () => {
     const { fixture, container } = await render(HostComponent);
     expect(screen.getByRole('region', { name: 'Cargando Pagos' }).getAttribute('aria-busy')).toBe(
       'true',
     );
-    vi.advanceTimersByTime(299);
-    fixture.detectChanges();
-    expect(container.querySelector('app-skeleton-fields')).toBeNull();
-    vi.advanceTimersByTime(1);
     fixture.detectChanges();
     expect(container.querySelectorAll('app-skeleton-fields .quipu-field')).toHaveLength(2);
-    expect(container.querySelectorAll('app-skeleton-facts > div')).toHaveLength(2);
+    expect(container.querySelectorAll('app-skeleton-facts > app-fact-tile')).toHaveLength(2);
     expect(container.querySelectorAll('app-skeleton-cards .card')).toHaveLength(2);
     expect(
       container.querySelector('app-skeleton-fields')?.closest('[aria-hidden="true"]'),
@@ -75,7 +72,7 @@ describe('Skeleton loading region and patterns', () => {
     fixture.detectChanges();
     expect(screen.getByText(SLOW_SERVER_NOTICE)).toBeTruthy();
     fixture.destroy();
-    expect(vi.getTimerCount()).toBe(0);
+    expect(pendingTimers()).toBe(0);
   });
   it('allows a sibling region of the same request to own the slow announcement', async () => {
     const { fixture, container } = await render(HostComponent);

@@ -111,7 +111,7 @@ describe('A3.2 «Lo que toca ahora»', () => {
     expect(panel({ guest: guestOf({ ...guest, accessExpiresAt: null }) }).figure).toBe('Vencido');
   });
 
-  it('2. pending activation: the minutes left and when it expires', () => {
+  it('2. pending activation: the countdown left and when it expires', () => {
     const guest = guestOf({
       status: 'PENDING_ACTIVATION',
       onboardingProgress: 'NOT_STARTED',
@@ -119,7 +119,7 @@ describe('A3.2 «Lo que toca ahora»', () => {
     });
 
     expect(panel({ guest })).toEqual({
-      figure: '18 min',
+      figure: '18:00',
       alarm: false,
       label: 'para que use su acceso',
       badge: null,
@@ -266,7 +266,7 @@ describe('A3.2 «Lo que toca ahora»', () => {
     );
   });
 
-  it('9. active with a contract type but no contract: «Sin contrato», without an action yet', () => {
+  it('9. active with a contract type but no contract: «Sin contrato», with the way to load one', () => {
     const guest = guestOf({ contract: undefined });
 
     expect(panel({ guest })).toEqual({
@@ -275,7 +275,30 @@ describe('A3.2 «Lo que toca ahora»', () => {
       label: '',
       badge: null,
       text: 'Su cuenta está activa, pero aún no tiene contrato: cárgalo para empezar a cobrarle.',
-      action: null,
+      action: {
+        kind: 'link',
+        label: 'Cargar contrato',
+        link: ['/admin/contracts/new'],
+        query: { guestId: guest.id },
+      },
+    });
+  });
+
+  it('9. a contract that ended is not «aún no tiene»: it says when, with the way to load another (TAR-361)', () => {
+    const expired = guestOf({ contract: { ...contractOf('EXPIRED'), endDate: '2026-08-31' } });
+    expect(panel({ guest: expired })).toMatchObject({
+      figure: 'Sin contrato',
+      text: 'Su contrato venció el 31 ago 2026: carga uno nuevo para seguir cobrándole.',
+      action: { kind: 'link', label: 'Cargar contrato', query: { guestId: expired.id } },
+    });
+
+    const ended = guestOf({
+      contract: { ...contractOf('TERMINATED'), terminatedAt: '2026-10-15' },
+    });
+    expect(panel({ guest: ended })).toMatchObject({
+      figure: 'Sin contrato',
+      text: 'Su contrato se finalizó el 15 oct 2026: carga uno nuevo para seguir cobrándole.',
+      action: { kind: 'link', label: 'Cargar contrato' },
     });
   });
 

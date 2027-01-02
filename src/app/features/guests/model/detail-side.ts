@@ -1,14 +1,9 @@
 import type { components } from '@core/api/bff.generated';
 import type { GuestDetail } from '@core/api/clients/admin-guests.service';
 import { formatDate, formatMoney } from '@shared/payments/payment-format';
+import { ENVIRONMENT_TYPE_LABELS } from '@shared/text/environment-text';
 import type { StatusTone } from '@shared/ui/status-badge/status-badge.component';
-import {
-  documentText,
-  ENVIRONMENT_TYPE_LABELS,
-  GUEST_STATUS_BADGES,
-  GUEST_TYPE_LABELS,
-  STATUS_TONES,
-} from './guest-texts';
+import { documentText, GUEST_STATUS_BADGES, GUEST_TYPE_LABELS, STATUS_TONES } from './guest-texts';
 
 export type { GuestDetail };
 
@@ -18,8 +13,12 @@ export type Contract = components['schemas']['Contract'];
 export type OnboardingProgress = components['schemas']['OnboardingProgress'];
 type EmergencyContact = components['schemas']['EmergencyContact'];
 
-/** A value longer than this goes one step smaller (24 px, 20 on a phone), so it never overflows. */
-export const LONG_FACT = 18;
+/**
+ * A value longer than this goes one step smaller (24 px, 20 on a phone). The tiles of the side
+ * column are about 118 px wide inside, and a word of 8 letters like «Temporal» at 30 px does not fit
+ * (TAR-331): it was breaking in two, «Tempora» and «l».
+ */
+export const LONG_FACT = 7;
 
 export interface DetailFact {
   readonly label: string;
@@ -64,7 +63,7 @@ export function dataFacts(guest: GuestDetail): {
   readonly after: readonly DetailFact[];
 } {
   const phone = guest.phone?.trim() ?? '';
-  const email = guest.contactEmail?.trim() ?? '';
+  const email = guest.email?.trim() ?? '';
   const after = [
     fact('Tipo', GUEST_TYPE_LABELS[guest.type]),
     fact('Teléfono', phone === '' ? NO_PHONE : phone),
@@ -80,7 +79,8 @@ export function dataFacts(guest: GuestDetail): {
 
 export const PENDING_DATA_NOTE =
   'Su nombre y sus datos los completa el huésped al activar su acceso.';
-export const DATA_NOTE = 'Sus datos de contacto los cambia solo el huésped, desde Mis datos.';
+export const DATA_NOTE =
+  'Sus datos de contacto los cambia el huésped desde Mis datos; el correo también puedes cambiarlo tú.';
 
 export function dataNote(guest: GuestDetail): string {
   return guest.status === 'PENDING_ACTIVATION' ? PENDING_DATA_NOTE : DATA_NOTE;

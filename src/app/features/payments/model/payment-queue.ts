@@ -1,5 +1,7 @@
+import { loadErrorText, noMatchHeading } from '@shared/text/list-text';
 import type { StatusTone } from '@shared/ui/status-badge/status-badge.component';
 import type { PeriodFields } from '@shared/payments/payment-format';
+import { PAYMENT_ACTIONS, PAYMENT_BADGES } from '@shared/payments/payment-status';
 import {
   daysAgo,
   formatDateTime,
@@ -27,8 +29,8 @@ export interface QueueSummary {
   readonly rejected: components['schemas']['DashboardRejected'];
 }
 
-export const LOAD_ERROR_TEXT = 'No se pudo cargar la cola de pagos.';
-export const NO_MATCH_HEADING = 'Ningún pago coincide con los filtros.';
+export const LOAD_ERROR_TEXT = loadErrorText('la cola de pagos');
+export const NO_MATCH_HEADING = noMatchHeading('pago');
 
 /** A view of the queue: its tab, how it travels in the address and what it says when empty. */
 export interface QueueView {
@@ -156,20 +158,6 @@ export function visiblePayments(
     .sort(compareQueue(sort));
 }
 
-const BADGES: Readonly<
-  Record<PaymentStatus, { readonly label: string; readonly tone: StatusTone }>
-> = {
-  PENDING: { label: 'Pendiente de revisión', tone: 'review' },
-  APPROVED: { label: 'Aprobado', tone: 'paid' },
-  REJECTED: { label: 'Rechazado', tone: 'rejected' },
-};
-
-const ACTIONS: Readonly<Record<PaymentStatus, string>> = {
-  PENDING: 'Revisar pago',
-  APPROVED: 'Ver pago',
-  REJECTED: 'Corregir pago',
-};
-
 const RESOLVED_BY: Readonly<Record<PaymentStatus, string>> = {
   PENDING: '',
   APPROVED: 'Aprobado por',
@@ -224,17 +212,12 @@ export function toQueueRow(item: PaymentQueueItem, now: Date): QueueRow {
     reason:
       item.status === 'REJECTED' && item.rejectionReason ? `Motivo: ${item.rejectionReason}` : null,
     proofs: proofsSummary(item.voucherCount, item.hasCash),
-    badge: BADGES[item.status],
+    badge: PAYMENT_BADGES[item.status],
     resolvedBy: reviewer ? `${RESOLVED_BY[item.status]} ${reviewer}` : null,
-    action: ACTIONS[item.status],
-    actionName: `${ACTIONS[item.status]} de ${item.guestName ?? item.documentNumber}`,
+    action: PAYMENT_ACTIONS[item.status],
+    actionName: `${PAYMENT_ACTIONS[item.status]} de ${item.guestName ?? item.documentNumber}`,
     primary: item.status !== 'APPROVED',
   };
-}
-
-/** «Mostrando 4 de 4», and «cargados» while more pages are left to ask. */
-export function countText(shown: number, loaded: number, more: boolean): string {
-  return `Mostrando ${String(shown)} de ${String(loaded)}${more ? ' cargados' : ''}`;
 }
 
 /** «Lo que toca ahora» of A5: the figure, what it counts, its context and the oldest to open. */

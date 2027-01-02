@@ -133,6 +133,11 @@ export function formatDate(isoDate: string): string {
   return parts ? shortDate(parts, parts.year) : isoDate;
 }
 
+/** "2026-11-03" → "3 nov": the date without the year, for a text that speaks of this year. */
+export function formatShortDate(isoDate: string): string {
+  return formatDate(isoDate).replace(/ \d{4}$/, '');
+}
+
 /** "2026-11-03T19:05:00Z" → "3 nov 2026, 14:05" (time of Lima). */
 export function formatDateTime(isoDateTime: string): string {
   const date = new Date(isoDateTime);
@@ -152,6 +157,24 @@ function limaDayNumber(instant: Date): number | null {
     Number(LIMA_PARTS.formatToParts(instant).find((part) => part.type === type)?.value);
   const day = Date.UTC(get('year'), get('month') - 1, get('day'));
   return Number.isNaN(day) ? null : day / 86_400_000;
+}
+
+/** The day of an instant in Lima as yyyy-mm-dd; null when the instant is not valid. */
+export function limaDayOf(instant: string): string | null {
+  const date = new Date(instant);
+  if (Number.isNaN(date.getTime())) return null;
+  const get = (type: Intl.DateTimeFormatPartTypes) =>
+    LIMA_PARTS.formatToParts(date).find((part) => part.type === type)?.value ?? '';
+  const pad = (value: string) => value.padStart(2, '0');
+  return `${get('year')}-${pad(get('month'))}-${pad(get('day'))}`;
+}
+
+/** Whole days from today (Lima) to a yyyy-mm-dd day: 0 is today, negative is past; null if not a day. */
+export function daysFromToday(isoDate: string, now: Date): number | null {
+  const parts = dateParts(isoDate);
+  const today = limaDayNumber(now);
+  if (parts === null || today === null) return null;
+  return Date.UTC(parts.year, parts.month - 1, parts.day) / 86_400_000 - today;
 }
 
 /** «hoy», «hace 1 día», «hace 4 días»: how long ago a payment was sent, by days in Lima (A3.2, A5). */
@@ -207,4 +230,23 @@ export function balanceOf(verified: number, due: number, lastPeriod: boolean): B
   return cents < 0
     ? { kind: 'short', difference }
     : { kind: 'over', difference, refund: lastPeriod };
+}
+
+/** The day of an instant in Lima as yyyy-mm-dd (the residence's day, not the browser's). */
+export function limaDay(instant: Date): string {
+  return Number.isNaN(instant.getTime()) ? '' : (limaDayOf(instant.toISOString()) ?? '');
+}
+
+/** The month of an instant in Lima as yyyy-mm. */
+export function limaMonth(instant: Date): string {
+  return limaDay(instant).slice(0, 7);
+}
+
+/** «5 de octubre»; with the year («… de 2027») when it is not the current one in Lima, or if asked. */
+export function longDay(day: string, now: Date, withYear = false): string {
+  const [year = '', month = '', date = ''] = day.split('-');
+  const name = monthName(`${year}-${month}`) ?? '';
+  const sameYear = limaDayOf(now.toISOString())?.startsWith(year) === true;
+  const base = `${String(Number(date))} de ${name}`;
+  return withYear || !sameYear ? `${base} de ${year}` : base;
 }

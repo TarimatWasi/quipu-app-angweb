@@ -1,3 +1,4 @@
+import { loadErrorText } from '@shared/text/list-text';
 import type { components } from '@core/api/bff.generated';
 import type { NoticeTone } from '@shared/ui/page-notice/page-notice.component';
 import {
@@ -8,6 +9,7 @@ import {
   parseAmount,
 } from '@shared/payments/payment-format';
 import type { Balance } from '@shared/payments/payment-format';
+import { fileMeta } from '@shared/text/file-text';
 
 /** A5.2 «Revisar pago», as the canvas words it (Revision), Spanish only (QP-ANGWEB-LNG-01). */
 
@@ -15,8 +17,9 @@ import type { Balance } from '@shared/payments/payment-format';
 type PaymentDetail = components['schemas']['Payment'];
 type AdminProof = components['schemas']['AdminProof'];
 type PaymentSurplus = components['schemas']['PaymentSurplus'];
+type ProofEdit = components['schemas']['ProofEdit'];
 
-export const LOAD_ERROR_TEXT = 'No se pudo cargar este pago.';
+export const LOAD_ERROR_TEXT = loadErrorText('este pago');
 
 /** How the viewer shows a proof: the image, a PDF to download, cash, or a file it cannot open. */
 export type ProofView = 'image' | 'pdf' | 'cash' | 'missing';
@@ -47,18 +50,6 @@ export interface ProofEntry {
   readonly corrected: boolean;
 }
 
-const FILE_KINDS: Readonly<Record<string, string>> = {
-  'image/jpeg': 'Imagen JPG',
-  'image/png': 'Imagen PNG',
-  'application/pdf': 'PDF',
-};
-
-/** «1.4 MB», «240 KB». */
-export function fileSize(bytes: number): string {
-  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  return `${String(Math.max(1, Math.round(bytes / 1024)))} KB`;
-}
-
 function viewOf(proof: AdminProof): ProofView {
   if (proof.kind === 'CASH') return 'cash';
   if (proof.fileUrl === null) return 'missing';
@@ -82,9 +73,7 @@ export function proofEntries(proofs: readonly AdminProof[]): ProofEntry[] {
       view: viewOf(proof),
       url: proof.fileUrl,
       fileName: file?.name ?? null,
-      fileMeta: file
-        ? `${FILE_KINDS[file.contentType] ?? 'Archivo'} · ${fileSize(file.sizeBytes)}`
-        : null,
+      fileMeta: file ? fileMeta(file.contentType, file.sizeBytes) : null,
       by: proof.uploadedBy === 'ADMIN' ? 'Agregado por la administración' : 'Subido por el huésped',
       byAdmin: proof.uploadedBy === 'ADMIN',
       added: `el ${formatDateTime(proof.addedAt)}`,
@@ -215,4 +204,95 @@ export function decisionHelp(balance: Balance | null, unseenVoucher: boolean): s
     return 'Un pago que no cubre lo que corresponde no se aprueba: recházalo con el motivo y el huésped lo corrige.';
   }
   return 'Al aprobar, el pago queda registrado con los montos verificados.';
+}
+
+/** A button of a conflict notice (the shape the shared notice dialog takes). */
+interface NoticeAction {
+  readonly label: string;
+  readonly value: string;
+}
+
+/** What the page needs of a proof added in the dialog. */
+export interface AddedProofLike {
+  readonly kind: ProofEdit['kind'];
+  readonly amount: number;
+  readonly method?: string;
+  readonly file?: unknown;
+}
+
+export type LoadState =
+  | { readonly kind: 'loading' }
+  | { readonly kind: 'ready' }
+  | { readonly kind: 'not-found' }
+  | { readonly kind: 'error'; readonly message: string };
+
+export type Outcome = 'APPROVED' | 'REJECTED';
+
+export interface Notice {
+  readonly title: string;
+  readonly text: string;
+  readonly actions: readonly NoticeAction[];
+}
+
+const BACK: NoticeAction = { label: 'Volver a Pagos', value: 'back' };
+const OK: NoticeAction = { label: 'Entendido', value: 'ok' };
+
+/** The conflicts the SRS shows as a modal, with the BFF's own message (QP-UI-17). */
+export const NOTICES: Readonly<Partial<Record<string, Notice>>> = {
+  PAYMENT_ALREADY_RESOLVED: {
+    title: 'Este pago ya se resolvió',
+    text: 'Este pago ya fue resuelto por otro proceso',
+    actions: [BACK],
+  },
+  PAYMENT_ALREADY_EXISTS_FOR_PERIOD: {
+    title: 'Ya hay un pago aprobado',
+    text: 'Ya existe un pago aprobado para este período',
+    actions: [OK],
+  },
+  PAYMENT_PERIOD_NOT_PAYABLE: {
+    title: 'Este mes ya no se cobra',
+    text: 'Este mes ya no se cobra: el contrato terminó antes de aprobar este pago. Recházalo con un motivo para que el huésped lo sepa.',
+    actions: [
+      { label: 'Rechazar con motivo', value: 'reject' },
+      { label: 'Cancelar', value: 'cancel' },
+    ],
+  },
+  PAYMENT_NOT_CORRECTABLE: {
+    title: 'Este pago ya no se puede corregir',
+    text: 'Este pago ya no se puede corregir: está en revisión o ya se aprobó',
+    actions: [OK],
+  },
+};
+
+/** The text of each verified amount, kept while the page reloads after adding a proof. */
+export function amountTexts(
+  proofs: readonly AdminProof[],
+  current: Readonly<Record<string, string>>,
+): Record<string, string> {
+  return Object.fromEntries(
+    proofs.map((proof) => [
+      proof.id,
+      current[proof.id] ?? String(proof.verifiedAmount ?? proof.declaredAmount),
+    ]),
+  );
+}
+
+/** A proof that stays as it is in a correction (the contract replaces the whole set). */
+export function kept(proof: AdminProof): ProofEdit {
+  const method = proof.method?.trim();
+  return {
+    id: proof.id,
+    kind: proof.kind,
+    amount: proof.declaredAmount,
+    ...(method ? { method } : {}),
+  };
+}
+
+export function added(proof: AddedProofLike): ProofEdit {
+  const base: ProofEdit = { kind: proof.kind, amount: proof.amount };
+  return {
+    ...base,
+    ...(proof.method ? { method: proof.method } : {}),
+    ...(proof.file ? { fileIndex: 0 } : {}),
+  };
 }
