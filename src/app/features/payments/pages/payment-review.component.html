@@ -70,6 +70,7 @@
       [maxProofs]="maxProofs"
       [busy]="blocked()"
       (add)="addProof()"
+      (unloadable)="markUnloadable($event)"
     />
 
     <div class="side">

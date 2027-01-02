@@ -148,7 +148,10 @@ describe('A6 «Finanzas»', () => {
     await vi.waitFor(() => {
       expect(titles()).toContain('Cambio de chapa');
     });
-    expect(text(page().getByRole('region', { name: /^Balance de / }))).toContain('S/ 1,251.00');
+    // The balance is a second read: it can arrive after the list.
+    await vi.waitFor(() => {
+      expect(text(page().getByRole('region', { name: /^Balance de / }))).toContain('S/ 1,251.00');
+    });
   });
 
   it('points at the category and the amount when they are missing, in the words of the catalog', async () => {
