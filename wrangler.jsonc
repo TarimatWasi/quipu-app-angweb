@@ -18,7 +18,7 @@
   "env": {
     "production": {
       "name": "quipu",
-      "vars": { "BFF_ORIGIN": "https://quipu-api.onrender.com" },
+      "vars": { "BFF_ORIGIN": "https://quipu-api-vuuz.onrender.com" },
     },
   },
 }
