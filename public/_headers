@@ -1,4 +1,4 @@
-# TAR-390: headers of the static files on Cloudflare. scripts/edge.test.mjs keeps them equal to vercel.json.
+# TAR-390: headers of the static files on Cloudflare. src/app/security-headers.spec.ts keeps them equal to nginx.conf.
 /*
   Strict-Transport-Security: max-age=31536000
   X-Content-Type-Options: nosniff

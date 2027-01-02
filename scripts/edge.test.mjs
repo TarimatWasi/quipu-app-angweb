@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
-import { readFileSync } from 'node:fs';
 import edge from '../worker/edge.mjs';
 
 const ENV = { BFF_ORIGIN: 'https://api.example', EDGE_SHARED_SECRET: 's'.repeat(32) };
@@ -53,12 +52,4 @@ test('without the backend or the secret it fails closed', async () => {
     assert.equal(response.status, 503);
   }
   assert.equal(sent, undefined);
-});
-
-test('_headers carries the same security headers as vercel.json', () => {
-  const { routes } = JSON.parse(readFileSync(new URL('../vercel.json', import.meta.url), 'utf8'));
-  const headers = readFileSync(new URL('../public/_headers', import.meta.url), 'utf8');
-  for (const [name, value] of Object.entries(routes[0].headers)) {
-    assert.ok(headers.includes(`  ${name}: ${value}\n`), name);
-  }
 });
