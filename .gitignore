@@ -53,3 +53,7 @@ Thumbs.db
 # Herramientas locales (no versionar)
 .playwright-mcp/
 
+
+# Cloudflare local state and secrets (TAR-390)
+.wrangler/
+.dev.vars*

@@ -450,7 +450,7 @@ export const createConfig = (features) =>
       },
     },
     {
-      files: ['scripts/**/*.mjs', 'eslint.config.js'],
+      files: ['scripts/**/*.mjs', 'worker/**/*.mjs', 'eslint.config.js'],
       extends: [eslint.configs.recommended],
       languageOptions: {
         globals: {
@@ -461,6 +461,9 @@ export const createConfig = (features) =>
           TextDecoder: 'readonly',
           AbortSignal: 'readonly',
           setTimeout: 'readonly',
+          Request: 'readonly',
+          Response: 'readonly',
+          Headers: 'readonly',
         },
       },
     },
