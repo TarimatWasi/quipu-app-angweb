@@ -1,6 +1,6 @@
 // Writes src/environments/environment.ts from NG_APP_BFF_BASE_URL (QP-ANGWEB-BFF-01).
 // Default: same-origin (empty base URL). The browser calls /bff/* on its own origin and the
-// platform forwards it to the backend: Vercel via vercel.json rewrites, `ng serve` via
+// platform forwards it to the backend: Cloudflare via worker/edge.mjs, `ng serve` via
 // proxy.conf.json. TAR-300 rejects an absolute BFF URL: the host-only XSRF cookie needs same-origin.
 // With the variable unset it restores the default, so a build against a remote BFF never leaks
 // into the next local run. The generated file is committed with the default content; the test
@@ -46,7 +46,7 @@ export function resolveBffBaseUrl(env) {
 
 /**
  * One build-log line stating which mode the build uses, so a stale NG_APP_BFF_BASE_URL left in the
- * Vercel project (it would bypass the same-origin rewrite) is visible in the deployment log.
+ * build environment (it would bypass the same-origin proxy) is visible in the deployment log.
  */
 export function describeBffMode(bffBaseUrl) {
   if (bffBaseUrl === '') {

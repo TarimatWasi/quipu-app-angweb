@@ -1,10 +1,6 @@
-// SEC-03 a SEC-06 (SRS 11, "Cabeceras de seguridad HTTP"): el frontend se sirve por Vercel
-// (vercel.json) o por la imagen con nginx (nginx.conf). Las dos capas declaran las mismas cabeceras
+// SEC-03 a SEC-06 (SRS 11, "Cabeceras de seguridad HTTP"): el frontend se sirve por Cloudflare
+// (public/_headers) o por la imagen con nginx (nginx.conf). Las dos capas declaran las mismas cabeceras
 // y la misma política CSP: si una cambia sin la otra, esta prueba falla.
-interface VercelConfig {
-  routes: { src?: string; headers?: Record<string, string>; continue?: boolean }[];
-}
-
 async function readText(path: string): Promise<string> {
   const fs = (await import('node:' + 'fs')) as unknown as {
     readFileSync(path: string, encoding: 'utf8'): string;
@@ -12,13 +8,11 @@ async function readText(path: string): Promise<string> {
   return fs.readFileSync(path, 'utf8');
 }
 
-async function vercelHeaders(): Promise<Map<string, string>> {
-  const config = JSON.parse(await readText('vercel.json')) as VercelConfig;
-  // «routes» is the low-level form of Vercel: the headers are the first route and go on (TAR-144).
-  const all = config.routes.filter((rule) => rule.src === '/(.*)' && rule.headers !== undefined);
-  expect(all.length).toBe(1);
-  expect(all[0]?.continue).toBe(true);
-  return new Map(Object.entries(all[0]?.headers ?? {}));
+async function edgeHeaders(): Promise<Map<string, string>> {
+  // The first block of _headers, «/*», applies to every static file.
+  const block = (await readText('public/_headers')).split(/\r?\n\r?\n/)[0] ?? '';
+  const found = block.matchAll(/^ {2}([\w-]+): (.*?)\r?$/gm);
+  return new Map([...found].map((m): [string, string] => [m[1] ?? '', m[2] ?? '']));
 }
 
 async function nginxHeaders(): Promise<Map<string, string>> {
@@ -34,8 +28,8 @@ const COMMON = [
 ];
 
 describe('cabeceras de seguridad del frontend (SEC-03 a SEC-06)', () => {
-  it('Vercel declara HSTS, nosniff, DENY y una CSP sin scripts inseguros', async () => {
-    const headers = await vercelHeaders();
+  it('Cloudflare declara HSTS, nosniff, DENY y una CSP sin scripts inseguros', async () => {
+    const headers = await edgeHeaders();
 
     expect(headers.get('Strict-Transport-Security')).toMatch(/^max-age=\d{7,}$/);
     expect(headers.get('X-Content-Type-Options')).toBe('nosniff');
@@ -48,7 +42,7 @@ describe('cabeceras de seguridad del frontend (SEC-03 a SEC-06)', () => {
   });
 
   it.each([
-    ['Vercel', vercelHeaders],
+    ['Cloudflare', edgeHeaders],
     ['nginx', nginxHeaders],
   ] as const)(
     '%s only permits external images from the private R2 voucher prefix (TAR-368)',
@@ -80,10 +74,10 @@ describe('cabeceras de seguridad del frontend (SEC-03 a SEC-06)', () => {
     },
   );
 
-  it.each(COMMON)('nginx y Vercel declaran %s con el mismo valor', async (key) => {
-    const [vercel, nginx] = await Promise.all([vercelHeaders(), nginxHeaders()]);
+  it.each(COMMON)('nginx y Cloudflare declaran %s con el mismo valor', async (key) => {
+    const [edge, nginx] = await Promise.all([edgeHeaders(), nginxHeaders()]);
 
-    expect(vercel.get(key)).toBeDefined();
-    expect(nginx.get(key)).toBe(vercel.get(key));
+    expect(edge.get(key)).toBeDefined();
+    expect(nginx.get(key)).toBe(edge.get(key));
   });
 });
