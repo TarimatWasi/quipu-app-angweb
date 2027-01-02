@@ -5,7 +5,7 @@ name: deploy-edge
 # EDGE_SHARED_SECRET is set once in Cloudflare and survives deploys.
 on:
   push:
-    branches: [development, main]
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
